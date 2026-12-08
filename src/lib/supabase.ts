@@ -1,7 +1,9 @@
 import { createClient } from '@supabase/supabase-js'
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
-const anon = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+// strip stray invisible characters (e.g. a byte-order mark) that break request headers
+const clean = (v: unknown) => (typeof v === 'string' ? v.replace(/[^!-~]/g, '') : undefined)
+const url = clean(import.meta.env.VITE_SUPABASE_URL)
+const anon = clean(import.meta.env.VITE_SUPABASE_ANON_KEY)
 
 export const isConfigured = Boolean(url && anon && !url.includes('YOUR-PROJECT'))
 

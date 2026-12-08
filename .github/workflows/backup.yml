@@ -15,6 +15,7 @@ on:
 jobs:
   backup:
     runs-on: ubuntu-latest
+    environment: Vercel   # the secrets live in the "Vercel" environment (Settings → Environments)
     steps:
       - uses: actions/checkout@v4
 
