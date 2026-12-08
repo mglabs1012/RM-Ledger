@@ -6,7 +6,6 @@ project_id = "rm-ledger"
 enable_signup = false
 
 [auth.email]
-enable_signup = false
 enable_confirmations = false
 
 [functions.admin-users]
