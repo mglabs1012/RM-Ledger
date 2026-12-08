@@ -1,0 +1,16 @@
+# Minimal Supabase CLI config (used by `supabase link`, `db push`, `functions deploy`).
+project_id = "rm-ledger"
+
+[auth]
+# Staff never sign themselves up — the admin creates every login.
+enable_signup = false
+
+[auth.email]
+enable_signup = false
+enable_confirmations = false
+
+[functions.admin-users]
+verify_jwt = true
+
+[functions.extract]
+verify_jwt = true

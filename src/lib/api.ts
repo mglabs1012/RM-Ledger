@@ -1,0 +1,165 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { fetchAll, supabase } from './supabase'
+import { useAuth } from './auth'
+import type { Bank, Billing, Branch, DeedVersion, ExecEvent, Execution, Master, MasterKind, Profile, Settings } from './types'
+
+const throwIf = <T,>(r: { data: T; error: unknown }) => { if (r.error) throw r.error; return r.data }
+
+// ---------- reference data ----------
+export const useProfiles = () =>
+  useQuery({ queryKey: ['profiles'], queryFn: async () => throwIf(await supabase.from('profiles').select('*').order('full_name')) as Profile[] })
+
+export const useBanks = () =>
+  useQuery({ queryKey: ['banks'], queryFn: async () => throwIf(await supabase.from('banks').select('*').order('sort').order('name')) as Bank[] })
+
+export const useBranches = () =>
+  useQuery({ queryKey: ['branches'], queryFn: async () => throwIf(await supabase.from('bank_branches').select('*').order('name')) as Branch[] })
+
+export const useMasters = () =>
+  useQuery({ queryKey: ['masters'], queryFn: async () => throwIf(await supabase.from('masters').select('*').order('sort').order('label')) as Master[] })
+
+export const useSettings = () =>
+  useQuery({ queryKey: ['settings'], queryFn: async () => throwIf(await supabase.from('settings').select('*').single()) as Settings })
+
+/** Lookup helpers built once per render from cached reference data. */
+export function useLookups() {
+  const profiles = useProfiles().data ?? []
+  const banks = useBanks().data ?? []
+  const branches = useBranches().data ?? []
+  const masters = useMasters().data ?? []
+  const settings = useSettings().data
+  const byId = <T extends { id: string }>(arr: T[]) => Object.fromEntries(arr.map((x) => [x.id, x])) as Record<string, T>
+  const kind = (k: MasterKind, includeInactive = false) => masters.filter((m) => m.kind === k && (includeInactive || m.active))
+  return {
+    profiles, banks, branches, masters, settings,
+    profileById: byId(profiles), bankById: byId(banks), branchById: byId(branches), masterById: byId(masters),
+    kind,
+  }
+}
+export type Lookups = ReturnType<typeof useLookups>
+
+// ---------- executions ----------
+export function useExecutions() {
+  const { scopeUserId } = useAuth()
+  return useQuery({
+    queryKey: ['executions'],
+    queryFn: () => fetchAll<Execution>((a, b) => supabase.from('executions').select('*').is('deleted_at', null).order('updated_at', { ascending: false }).range(a, b)),
+    // "View as" narrows what the admin sees to exactly what that employee would see
+    select: (rows) => (scopeUserId ? rows.filter((r) => r.assigned_to === scopeUserId || r.created_by === scopeUserId) : rows),
+  })
+}
+
+export const useExecution = (id: string | undefined) =>
+  useQuery({
+    queryKey: ['execution', id],
+    enabled: Boolean(id) && id !== 'new',
+    queryFn: async () => throwIf(await supabase.from('executions').select('*').eq('id', id!).single()) as Execution,
+  })
+
+export const useEvents = (id: string | undefined) =>
+  useQuery({
+    queryKey: ['events', id],
+    enabled: Boolean(id) && id !== 'new',
+    queryFn: async () => throwIf(await supabase.from('execution_events').select('*').eq('execution_id', id!).order('created_at', { ascending: false })) as ExecEvent[],
+  })
+
+export const useDeeds = (id: string | undefined) =>
+  useQuery({
+    queryKey: ['deeds', id],
+    enabled: Boolean(id) && id !== 'new',
+    queryFn: async () => throwIf(await supabase.from('deed_versions').select('*').eq('execution_id', id!).order('version', { ascending: false })) as DeedVersion[],
+  })
+
+export function useAllDeedFlags() {
+  return useQuery({
+    queryKey: ['deed-flags'],
+    queryFn: async () => {
+      const rows = await fetchAll<{ execution_id: string }>((a, b) => supabase.from('deed_versions').select('execution_id').eq('is_current', true).range(a, b))
+      return new Set(rows.map((r) => r.execution_id))
+    },
+  })
+}
+
+export function useBilling(enabled: boolean) {
+  return useQuery({
+    queryKey: ['billing'],
+    enabled,
+    queryFn: () => fetchAll<Billing>((a, b) => supabase.from('execution_billing').select('*').range(a, b)),
+    select: (rows) => Object.fromEntries(rows.map((r) => [r.execution_id, r])) as Record<string, Billing>,
+  })
+}
+
+export function useRecentEvents(enabled: boolean) {
+  return useQuery({
+    queryKey: ['recent-events'],
+    enabled,
+    queryFn: async () => throwIf(await supabase.from('execution_events').select('*').order('created_at', { ascending: false }).limit(40)) as ExecEvent[],
+  })
+}
+
+/** Columns the client may write (server-managed columns are stripped). */
+const READONLY = ['id', 'ref_no', 'created_at', 'updated_at', 'updated_by', 'created_by'] as const
+export function cleanForWrite(e: Partial<Execution>) {
+  const out: Record<string, unknown> = { ...e }
+  READONLY.forEach((k) => delete out[k])
+  return out
+}
+
+export function useSaveExecution() {
+  const qc = useQueryClient()
+  const { viewAs } = useAuth()
+  return useMutation({
+    mutationFn: async (e: Partial<Execution>) => {
+      const payload = { ...cleanForWrite(e), acting_as: viewAs?.id ?? null }
+      if (e.id) return throwIf(await supabase.from('executions').update(payload).eq('id', e.id).select().single()) as Execution
+      return throwIf(await supabase.from('executions').insert(payload).select().single()) as Execution
+    },
+    onSuccess: (row) => {
+      qc.invalidateQueries({ queryKey: ['executions'] })
+      qc.setQueryData(['execution', row.id], row)
+      qc.invalidateQueries({ queryKey: ['events', row.id] })
+    },
+  })
+}
+
+export function useBulkUpdate() {
+  const qc = useQueryClient()
+  const { viewAs } = useAuth()
+  return useMutation({
+    mutationFn: async ({ ids, patch }: { ids: string[]; patch: Partial<Execution> }) =>
+      throwIf(await supabase.from('executions').update({ ...patch, acting_as: viewAs?.id ?? null }).in('id', ids)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ['executions'] }),
+  })
+}
+
+export async function addEvent(execution_id: string, type: 'remark' | 'autofill_used', message: string, actor: string, acting_as: string | null) {
+  throwIf(await supabase.from('execution_events').insert({ execution_id, type, message, actor, acting_as }))
+}
+
+export async function uploadDeed(executionId: string, file: File, reason: string, actingAs: string | null) {
+  if (file.type !== 'application/pdf') throw new Error('Only PDF files are allowed')
+  if (file.size > 15 * 1024 * 1024) throw new Error('PDF is larger than 15 MB — please compress it')
+  const path = `${executionId}/${Date.now()}.pdf`
+  const up = await supabase.storage.from('final-deeds').upload(path, file, { contentType: 'application/pdf', upsert: false })
+  if (up.error) throw up.error
+  const ins = await supabase.from('deed_versions').insert({ execution_id: executionId, path, file_name: file.name, size: file.size, reason, version: 0, acting_as: actingAs })
+  if (ins.error) {
+    await supabase.storage.from('final-deeds').remove([path])
+    throw ins.error
+  }
+}
+
+export async function openDeed(path: string) {
+  const { data, error } = await supabase.storage.from('final-deeds').createSignedUrl(path, 120)
+  if (error) throw error
+  window.open(data.signedUrl, '_blank', 'noopener')
+}
+
+export async function deleteDeed(d: DeedVersion) {
+  throwIf(await supabase.from('deed_versions').delete().eq('id', d.id))
+  await supabase.storage.from('final-deeds').remove([d.path])
+}
+
+export async function saveBilling(b: Partial<Billing> & { execution_id: string }) {
+  throwIf(await supabase.from('execution_billing').upsert(b))
+}

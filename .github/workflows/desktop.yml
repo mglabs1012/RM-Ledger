@@ -1,0 +1,35 @@
+# Builds "RM-Ledger-Setup-x.y.z.exe" and publishes it as a GitHub Release in a small PUBLIC
+# repo (rm-ledger-desktop) so installed apps can update themselves without any token.
+# The installer holds no secrets — it only opens your Vercel URL.
+# Needs repo secret RELEASES_TOKEN: a fine-grained GitHub token with "Contents: read & write" on rm-ledger-desktop.
+# Trigger: push a tag like  desktop-v1.0.1  (bump desktop/package.json "version" first).
+name: Desktop app
+
+on:
+  push:
+    tags: ['desktop-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Icon from web app
+        shell: pwsh
+        run: |
+          npm i --no-save sharp@0.34.2
+          node -e "require('sharp')('icon.svg',{density:384}).resize(512,512).png().toFile('icon.png')"
+      - run: npm install
+      - run: npm run release
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}

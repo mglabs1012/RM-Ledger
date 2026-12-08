@@ -1,0 +1,12 @@
+node_modules
+dist
+dev-dist
+.env
+.env.local
+*.local
+desktop/node_modules
+desktop/dist
+desktop/release
+supabase/.temp
+supabase/.branches
+backups/

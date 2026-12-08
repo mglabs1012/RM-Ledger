@@ -1,0 +1,31 @@
+{
+  "name": "rm-ledger-desktop",
+  "productName": "RM Ledger",
+  "version": "1.0.0",
+  "description": "RM Ledger for Windows — opens the online RM Ledger app",
+  "main": "main.cjs",
+  "author": "RM Ledger",
+  "private": true,
+  "appUrl": "https://YOUR-APP.vercel.app",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win --publish never",
+    "release": "electron-builder --win --publish always"
+  },
+  "dependencies": {
+    "electron-updater": "^6.6.2"
+  },
+  "devDependencies": {
+    "electron": "^36.4.0",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "app.rmledger.desktop",
+    "productName": "RM Ledger",
+    "files": ["main.cjs", "offline.html", "icon.png", "package.json"],
+    "directories": { "output": "release" },
+    "win": { "target": "nsis", "icon": "icon.png", "artifactName": "RM-Ledger-Setup-${version}.${ext}" },
+    "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "shortcutName": "RM Ledger" },
+    "publish": [{ "provider": "github", "owner": "YOUR-GITHUB-USER", "repo": "rm-ledger-desktop", "releaseType": "release" }]
+  }
+}

@@ -1,0 +1,48 @@
+# Nightly automatic backup: database dump + all final deed PDFs, kept as a private
+# workflow artifact for 90 days. Also keeps the free Supabase project from pausing.
+#
+# Repository secrets needed (GitHub → Settings → Secrets and variables → Actions):
+#   SUPABASE_DB_URL            Supabase → Project Settings → Database → Connection string (URI, session pooler)
+#   SUPABASE_URL               https://<project>.supabase.co
+#   SUPABASE_SERVICE_ROLE_KEY  Supabase → Project Settings → API → service_role key
+name: Nightly backup
+
+on:
+  schedule:
+    - cron: '30 20 * * *'   # 02:00 IST
+  workflow_dispatch:
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install PostgreSQL 17 client
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSo /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt $(lsb_release -cs)-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client-17
+
+      - name: Dump database (ledger data + logins)
+        env:
+          DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          mkdir -p out
+          /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --no-owner --no-privileges --schema=public --format=custom -f out/public.dump
+          /usr/lib/postgresql/17/bin/pg_dump "$DB_URL" --no-owner --no-privileges --data-only --table=auth.users --table=auth.identities -f out/auth-users.sql
+
+      - name: Download deed PDFs and log the backup
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          npm i --no-save @supabase/supabase-js@2
+          node scripts/backup-deeds.mjs out/deeds
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rm-ledger-backup-${{ github.run_number }}
+          path: out
+          retention-days: 90

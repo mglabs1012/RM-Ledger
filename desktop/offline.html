@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'" />
+  <title>RM Ledger — offline</title>
+  <style>
+    body { margin: 0; height: 100vh; display: flex; align-items: center; justify-content: center; font-family: "Segoe UI", system-ui, sans-serif; background: #f8fafc; color: #1e293b; }
+    .card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 32px 36px; text-align: center; max-width: 380px; }
+    h1 { font-size: 18px; margin: 0 0 8px; }
+    p { color: #64748b; font-size: 14px; margin: 0 0 20px; }
+    button { background: #0f172a; color: #fff; border: 0; border-radius: 8px; padding: 9px 18px; font-size: 14px; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>No connection</h1>
+    <p>RM Ledger needs the internet to load your live ledger. Check your connection and try again.</p>
+    <button id="retry">Try again</button>
+  </div>
+  <script>
+    const url = new URLSearchParams(location.search).get('url')
+    const go = () => { if (url) location.href = url }
+    document.getElementById('retry').onclick = go
+    window.addEventListener('online', go)
+  </script>
+</body>
+</html>
