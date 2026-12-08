@@ -6,7 +6,7 @@
   "main": "main.cjs",
   "author": "RM Ledger",
   "private": true,
-  "appUrl": "https://YOUR-APP.vercel.app",
+  "appUrl": "https://rm-ledger-two.vercel.app",
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win --publish never",
@@ -26,6 +26,6 @@
     "directories": { "output": "release" },
     "win": { "target": "nsis", "icon": "icon.png", "artifactName": "RM-Ledger-Setup-${version}.${ext}" },
     "nsis": { "oneClick": false, "perMachine": false, "allowToChangeInstallationDirectory": true, "createDesktopShortcut": true, "shortcutName": "RM Ledger" },
-    "publish": [{ "provider": "github", "owner": "YOUR-GITHUB-USER", "repo": "rm-ledger-desktop", "releaseType": "release" }]
+    "publish": [{ "provider": "github", "owner": "mglabs1012", "repo": "rm-ledger-desktop", "releaseType": "release" }]
   }
 }
