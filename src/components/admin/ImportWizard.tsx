@@ -7,7 +7,7 @@ import { useExecutions, useLookups } from '../../lib/api'
 import { labelOf } from '../../lib/format'
 import { parseDateCell, readSheet, templateFor } from '../../lib/excel'
 import { IMPORT_FIELDS, type Execution } from '../../lib/types'
-import { Button, errMsg, Field } from '../ui'
+import { Badge, Button, DropZone, errMsg, Select, Switch, toOpts } from '../ui'
 
 type Row = { n: number; data: Partial<Execution>; errors: string[]; warnings: string[]; dup: boolean }
 const norm = (s: unknown) => String(s ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
@@ -113,65 +113,78 @@ export default function ImportWizard() {
 
   return (
     <div className="space-y-4">
-      <div className="card flex flex-wrap items-end gap-3 p-3">
-        <Field label="1. Bank">
-          <select className="input" value={bankId} onChange={(e) => { setBankId(e.target.value); setSheet(null) }}>
-            <option value="">Choose…</option>{L.banks.filter((b) => b.active).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>
-        </Field>
-        <Field label="2. Excel / CSV file">
-          <input type="file" accept=".xlsx,.xls,.csv" className="input" disabled={!bankId} onChange={(e) => load(e.target.files?.[0])} />
-        </Field>
-        <Button disabled={!bankId} onClick={() => templateFor(bank?.short_code ?? 'bank')}><Download size={14} /> Template</Button>
-        <p className="w-full text-xs text-slate-400">Upload the bank's own sheet as it is — match its columns once below; the mapping is remembered for this bank.</p>
+      <div className="card space-y-4 p-4 sm:p-5">
+        <Step n={1} title="Choose the bank" />
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="sm:w-80">
+            <Select value={bankId} onChange={(v) => { setBankId(v); setSheet(null) }} placeholder="Choose bank…"
+              options={toOpts(L.banks.filter((b) => b.active), (b) => b.id, (b) => b.name, (b) => b.short_code)} />
+          </div>
+          <Button disabled={!bankId} onClick={() => templateFor(bank?.short_code ?? 'bank')}><Download size={15} /> Template</Button>
+        </div>
+        <Step n={2} title="Drop the bank's sheet" />
+        <DropZone accept=".xlsx,.xls,.ods,.csv" disabled={!bankId} onFiles={(f) => load(f[0])} compact={!!sheet}
+          title={file ? `${file.name} · drop another to replace` : 'Drop the Excel / CSV file here'}
+          hint="Upload the bank's own sheet as it is. Match its columns once below; the matching is remembered for this bank." />
       </div>
 
       {sheet && (
         <>
-          <div className="card p-3">
-            <h3 className="mb-2 text-sm font-semibold">3. Match columns ({sheet.rows.length} rows)</h3>
-            <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+          <div className="card p-4 sm:p-5 animate-fade-up">
+            <Step n={3} title={`Match columns (${sheet.rows.length} rows)`} />
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {sheet.headers.map((h) => (
-                <label key={h} className="flex items-center gap-2 text-sm">
-                  <span className="w-40 shrink-0 truncate text-slate-600" title={h}>{h}</span>
-                  <select className="input py-1" value={map[h] ?? ''} onChange={(e) => setMap({ ...map, [h]: e.target.value })}>
-                    <option value="">— ignore —</option>
-                    {IMPORT_FIELDS.map((f) => <option key={f} value={f}>{labelOf(f)}</option>)}
-                  </select>
-                </label>
+                <div key={h} className="min-w-0">
+                  <span className="mb-1 block truncate text-xs font-bold text-ink-700" title={h}>{h}</span>
+                  <Select size="sm" value={map[h] ?? ''} onChange={(v) => setMap({ ...map, [h]: v })} emptyLabel="Ignore this column"
+                    options={IMPORT_FIELDS.map((f) => ({ value: f, label: labelOf(f) }))} />
+                </div>
               ))}
             </div>
           </div>
 
-          <div className="card overflow-x-auto">
-            <div className="flex flex-wrap items-center gap-3 px-3 py-2 text-sm">
-              <h3 className="font-semibold">4. Preview</h3>
-              <span className="text-emerald-700">{importable.length} ready</span>
-              <span className="text-red-600">{rows.filter((r) => r.errors.length).length} errors</span>
-              <span className="text-amber-600">{rows.filter((r) => r.dup).length} duplicates</span>
-              <label className="flex items-center gap-1"><input type="checkbox" checked={skipDup} onChange={(e) => setSkipDup(e.target.checked)} /> Skip duplicates</label>
-              <select className="input ml-auto w-auto py-1" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-                <option value="">Assign to: me</option>{L.profiles.filter((p) => p.active).map((p) => <option key={p.id} value={p.id}>Assign to: {p.full_name}</option>)}
-              </select>
-              <Button variant="primary" disabled={busy || !importable.length} onClick={run}><Upload size={14} /> {busy ? 'Importing…' : `Import ${importable.length}`}</Button>
+          <div className="card overflow-hidden animate-fade-up">
+            <div className="flex flex-col gap-3 border-b border-ink-100 p-4 lg:flex-row lg:items-center">
+              <Step n={4} title="Check and import" />
+              <div className="flex flex-wrap items-center gap-1.5 lg:ml-3">
+                <Badge tone="emerald">{importable.length} ready</Badge>
+                <Badge tone="rose">{rows.filter((r) => r.errors.length).length} errors</Badge>
+                <Badge tone="amber">{rows.filter((r) => r.dup).length} duplicates</Badge>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 lg:ml-auto">
+                <Switch checked={skipDup} onChange={setSkipDup} label="Skip duplicates" />
+                <div className="w-48"><Select size="sm" value={assignee} onChange={setAssignee} emptyLabel="Assign to: me" options={toOpts(L.profiles.filter((p) => p.active), (p) => p.id, (p) => `Assign to: ${p.full_name}`)} /></div>
+                <Button variant="primary" loading={busy} disabled={!importable.length} onClick={run}><Upload size={15} /> Import {importable.length}</Button>
+              </div>
             </div>
-            <table className="w-full text-xs">
-              <thead><tr><th className="th">Row</th><th className="th">Loan A/c</th><th className="th">Borrower / Owner</th><th className="th">Branch</th><th className="th">SRO</th><th className="th">Check</th></tr></thead>
-              <tbody>
-                {rows.slice(0, 300).map((r) => (
-                  <tr key={r.n} className={r.errors.length ? 'bg-red-50' : r.dup ? 'bg-amber-50' : ''}>
-                    <td className="td">{r.n}</td><td className="td">{r.data.loan_account_no}</td>
-                    <td className="td">{r.data.borrower_name} <span className="text-slate-400">{r.data.owners?.map((o) => o.name).join(', ')}</span></td>
-                    <td className="td">{L.branchById[r.data.branch_id ?? '']?.name}</td><td className="td">{L.masterById[r.data.sro_id ?? '']?.label}</td>
-                    <td className="td">{[...r.errors, ...(r.dup ? ['Duplicate loan A/c'] : []), ...r.warnings].join(' · ') || <span className="text-emerald-600">OK</span>}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="max-h-[60vh] overflow-auto">
+              <table className="w-full text-xs">
+                <thead><tr><th className="th">Row</th><th className="th">Loan A/c</th><th className="th">Borrower / Owner</th><th className="th">Branch</th><th className="th">SRO</th><th className="th">Check</th></tr></thead>
+                <tbody>
+                  {rows.slice(0, 300).map((r) => (
+                    <tr key={r.n} className={r.errors.length ? 'bg-rose-50/60' : r.dup ? 'bg-amber-50/60' : ''}>
+                      <td className="td text-ink-400">{r.n}</td><td className="td font-semibold">{r.data.loan_account_no}</td>
+                      <td className="td">{r.data.borrower_name} <span className="text-ink-400">{r.data.owners?.map((o) => o.name).join(', ')}</span></td>
+                      <td className="td">{L.branchById[r.data.branch_id ?? '']?.name}</td><td className="td">{L.masterById[r.data.sro_id ?? '']?.label}</td>
+                      <td className="td">{[...r.errors, ...(r.dup ? ['Duplicate loan A/c'] : []), ...r.warnings].join(' · ') || <Badge tone="emerald">OK</Badge>}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
         </>
       )}
       <ImportHistory />
+    </div>
+  )
+}
+
+function Step({ n, title }: { n: number; title: string }) {
+  return (
+    <div className="flex items-center gap-2.5">
+      <span className="flex size-7 items-center justify-center rounded-lg bg-brand-gradient text-xs font-bold text-white shadow-glow">{n}</span>
+      <span className="text-[15px] font-bold text-ink-900">{title}</span>
     </div>
   )
 }
@@ -185,11 +198,20 @@ function ImportHistory() {
   }, [existingCount])
   if (!list.length) return null
   return (
-    <div className="card overflow-x-auto">
-      <div className="px-3 py-2 text-sm font-semibold">Recent imports</div>
-      <table className="w-full text-xs"><tbody>
-        {list.map((i) => <tr key={i.id}><td className="td">{new Date(i.created_at).toLocaleString()}</td><td className="td">{L.bankById[i.bank_id]?.short_code}</td><td className="td">{i.file_name}</td><td className="td">{i.rows_created} created · {i.rows_skipped} skipped of {i.rows_total}</td></tr>)}
-      </tbody></table>
+    <div className="card overflow-hidden">
+      <div className="border-b border-ink-100 px-4 py-3 text-[15px] font-bold">Recent imports</div>
+      <div className="overflow-x-auto">
+        <table className="w-full text-xs"><tbody>
+          {list.map((i) => (
+            <tr key={i.id} className="row-hover">
+              <td className="td whitespace-nowrap text-ink-500">{new Date(i.created_at).toLocaleString()}</td>
+              <td className="td font-bold">{L.bankById[i.bank_id]?.short_code}</td>
+              <td className="td">{i.file_name}</td>
+              <td className="td whitespace-nowrap"><Badge tone="emerald">{i.rows_created} created</Badge> <Badge>{i.rows_skipped} skipped</Badge> <span className="text-ink-400">of {i.rows_total}</span></td>
+            </tr>
+          ))}
+        </tbody></table>
+      </div>
     </div>
   )
 }

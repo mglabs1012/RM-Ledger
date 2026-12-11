@@ -1,12 +1,12 @@
 import { useMemo, useState } from 'react'
-import { Download, FileText } from 'lucide-react'
+import { AlertTriangle, BarChart3, Clock3, Download, FileText, IndianRupee, Users } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { useBilling, useExecutions, useLookups } from '../lib/api'
-import { DEFAULT_MIS, fmtMoney, today } from '../lib/format'
+import { cn, DEFAULT_MIS, fmtMoney, today } from '../lib/format'
 import { downloadXlsx, toRows } from '../lib/excel'
 import { misPdf, tablePdf } from '../lib/pdf'
 import { STATUSES, type Execution } from '../lib/types'
-import { Button, Empty, Spinner, Tabs } from '../components/ui'
+import { Button, Empty, PageHeader, Select, Spinner, statusDot, Tabs, toOpts } from '../components/ui'
 
 type Tab = 'mis' | 'tat' | 'employees' | 'billing' | 'issues'
 
@@ -27,38 +27,36 @@ export default function Reports() {
     return (!bank || e.bank_id === bank) && (!branch || e.branch_id === branch) && (!from || d >= from) && (!to || d <= to)
   }), [rows, bank, branch, from, to])
 
-  const tabs: { key: Tab; label: string }[] = [
-    { key: 'mis', label: 'Bank MIS' },
-    { key: 'tat', label: 'Turnaround (TAT)' },
-    { key: 'employees', label: 'Employees' },
-    ...(isAdmin ? [{ key: 'billing' as Tab, label: 'Billing' }] : []),
-    { key: 'issues', label: 'Issues' },
+  const tabs: { key: Tab; label: string; icon: typeof BarChart3 }[] = [
+    { key: 'mis', label: 'Bank MIS', icon: BarChart3 },
+    { key: 'tat', label: 'Turnaround', icon: Clock3 },
+    { key: 'employees', label: 'Employees', icon: Users },
+    ...(isAdmin ? [{ key: 'billing' as Tab, label: 'Billing', icon: IndianRupee }] : []),
+    { key: 'issues', label: 'Issues', icon: AlertTriangle },
   ]
 
   if (isLoading) return <Spinner />
   const period = [from, to].filter(Boolean).join(' to ') || 'All dates'
 
   return (
-    <div className="space-y-3">
-      <div className="card flex flex-wrap items-end gap-3 p-3">
-        <label><span className="label">Bank</span>
-          <select className="input" value={bank} onChange={(e) => { setBank(e.target.value); setBranch('') }}>
-            <option value="">All banks</option>{L.banks.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select></label>
-        <label><span className="label">Branch</span>
-          <select className="input" value={branch} onChange={(e) => setBranch(e.target.value)} disabled={!bank}>
-            <option value="">All branches</option>{L.branches.filter((b) => b.bank_id === bank).map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select></label>
-        <label><span className="label">From</span><input type="date" className="input" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label><span className="label">To</span><input type="date" className="input" value={to} onChange={(e) => setTo(e.target.value)} /></label>
-        <span className="pb-2 text-xs text-slate-400">{list.length} records</span>
+    <div className="space-y-5">
+      <PageHeader title="Reports" subtitle={`${list.length} records · ${period}`} />
+      <div className="card grid grid-cols-1 gap-3 p-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div><span className="label">Bank</span>
+          <Select value={bank} onChange={(v) => { setBank(v); setBranch('') }} emptyLabel="All banks" options={toOpts(L.banks, (b) => b.id, (b) => b.name, (b) => b.short_code)} /></div>
+        <div><span className="label">Branch</span>
+          <Select value={branch} onChange={setBranch} disabled={!bank} emptyLabel="All branches" options={toOpts(L.branches.filter((b) => b.bank_id === bank), (b) => b.id, (b) => b.name, (b) => b.city ?? undefined)} /></div>
+        <label><span className="label">From</span><input type="date" className="input h-10" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
+        <label><span className="label">To</span><input type="date" className="input h-10" value={to} onChange={(e) => setTo(e.target.value)} /></label>
       </div>
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
-      {tab === 'mis' && <Mis list={list} bank={bank} period={period} />}
-      {tab === 'tat' && <Tat list={list} period={period} />}
-      {tab === 'employees' && <Employees list={list} period={period} />}
-      {tab === 'billing' && isAdmin && <BillingReport list={list} billing={billing} period={period} />}
-      {tab === 'issues' && <Issues list={list} period={period} />}
+      <div key={tab} className="animate-fade-up">
+        {tab === 'mis' && <Mis list={list} bank={bank} period={period} />}
+        {tab === 'tat' && <Tat list={list} period={period} />}
+        {tab === 'employees' && <Employees list={list} period={period} />}
+        {tab === 'billing' && isAdmin && <BillingReport list={list} billing={billing} period={period} />}
+        {tab === 'issues' && <Issues list={list} period={period} />}
+      </div>
     </div>
   )
 
@@ -67,25 +65,31 @@ export default function Reports() {
     const cols = b?.mis_columns?.length ? b.mis_columns : DEFAULT_MIS.map((k) => ({ key: k, label: '' }))
     const keys = cols.map((c) => c.key)
     const labels = Object.fromEntries(cols.filter((c) => c.label).map((c) => [c.key, c.label]))
-    const summary = STATUSES.map((s) => [s.label, list.filter((e) => e.status === s.key).length] as const)
     const title = `MIS ${b?.short_code ?? 'All banks'} ${period}`
     return (
-      <div className="space-y-3">
-        <div className="flex flex-wrap gap-2">
-          {summary.map(([l, n]) => <div key={l} className="card px-3 py-2 text-sm"><div className="text-xs text-slate-500">{l}</div><div className="text-lg font-semibold">{n}</div></div>)}
-          <div className="ml-auto flex items-end gap-2">
-            <Button onClick={() => {
+      <div className="space-y-4">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
+          <div className="grid flex-1 grid-cols-2 gap-2.5 sm:grid-cols-4 xl:grid-cols-7">
+            {STATUSES.map((s, i) => (
+              <div key={s.key} className="card p-3.5 animate-fade-up" style={{ animationDelay: `${i * 35}ms` }}>
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-500"><span className={cn('size-2 rounded-full', statusDot(s.key))} />{s.label}</div>
+                <div className="mt-1.5 text-2xl font-bold tabular-nums text-ink-900">{list.filter((e) => e.status === s.key).length}</div>
+              </div>
+            ))}
+          </div>
+          <div className="flex gap-2">
+            <Button variant="primary" onClick={() => {
               const sheets = bank ? [{ name: b?.short_code ?? 'MIS', rows: toRows(list, keys, L, labels) }]
                 : L.banks.filter((x) => list.some((e) => e.bank_id === x.id)).map((x) => {
                   const c = x.mis_columns?.length ? x.mis_columns : DEFAULT_MIS.map((k) => ({ key: k, label: '' }))
                   return { name: x.short_code, rows: toRows(list.filter((e) => e.bank_id === x.id), c.map((y) => y.key), L, Object.fromEntries(c.filter((y) => y.label).map((y) => [y.key, y.label]))) }
                 })
               downloadXlsx(`${title.replace(/\s+/g, '-')}-${today()}.xlsx`, sheets)
-            }}><Download size={14} /> Excel</Button>
-            <Button onClick={() => misPdf(title, list, keys, L, labels)}><FileText size={14} /> PDF</Button>
+            }}><Download size={15} /> Excel</Button>
+            <Button onClick={() => misPdf(title, list, keys, L, labels)}><FileText size={15} /> PDF</Button>
           </div>
         </div>
-        {!b?.mis_columns?.length && bank && <p className="text-xs text-slate-400">Using default columns. Set this bank's own MIS layout in Admin → Banks.</p>}
+        {!b?.mis_columns?.length && bank && <p className="text-xs text-ink-400">Using default columns. Set this bank's own MIS layout in Admin → Banks.</p>}
         <Preview rows={toRows(list.slice(0, 50), keys, L, labels)} total={list.length} />
       </div>
     )
@@ -108,7 +112,7 @@ export default function Reports() {
     const byEmp = group((e) => e.assigned_to ?? '', (k) => L.profileById[k]?.full_name ?? '—')
     return (
       <div className="space-y-4">
-        <p className="text-xs text-slate-500">Average days per stage.</p>
+        <p className="text-xs text-ink-500">Average days per stage.</p>
         <Table title="By bank" head={['Bank', ...head.slice(1)]} rows={byBank} pdf={() => tablePdf(`TAT by bank ${period}`, ['Bank', ...head.slice(1)], byBank, L)} />
         <Table title="By employee" head={['Employee', ...head.slice(1)]} rows={byEmp} pdf={() => tablePdf(`TAT by employee ${period}`, ['Employee', ...head.slice(1)], byEmp, L)} />
       </div>
@@ -142,10 +146,10 @@ export default function Reports() {
       <div className="space-y-4">
         <Table title="Outstanding by bank" head={head} rows={rows} pdf={() => tablePdf(`Billing ${period}`, head, rows, L)} />
         <div className="flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Not yet billed ({unbilled.length})</h3>
+          <h3 className="text-[15px] font-bold">Not yet billed ({unbilled.length})</h3>
           <Button size="sm" onClick={() => downloadXlsx(`Not-billed-${today()}.xlsx`, [{ name: 'Not billed', rows: toRows(unbilled, ['ref_no', 'bank', 'branch', 'loan_account_no', 'borrower_name', 'execution_date', 'document_no', 'status'], L) }])}><Download size={13} /> Excel</Button>
         </div>
-        <p className="text-xs text-slate-400">Tip: in the Ledger use the “Not billed” quick filter, then open each record's Billing section.</p>
+        <p className="text-xs text-ink-400">Tip: in the Ledger use the “Not billed” quick filter, then open each record's Billing section.</p>
       </div>
     )
   }
@@ -172,19 +176,21 @@ export default function Reports() {
 
 function Table({ title, head, rows, pdf }: { title: string; head: string[]; rows: (string | number)[][]; pdf?: () => void }) {
   return (
-    <div className="card overflow-x-auto">
-      <div className="flex items-center justify-between px-3 py-2">
-        <h3 className="text-sm font-semibold">{title}</h3>
+    <div className="card overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-100 px-4 py-3">
+        <h3 className="text-[15px] font-bold">{title}</h3>
         <div className="flex gap-2">
           <Button size="sm" onClick={() => downloadXlsx(`${title.replace(/\W+/g, '-')}-${today()}.xlsx`, [{ name: title, rows: rows.map((r) => Object.fromEntries(head.map((h, i) => [h || 'Name', r[i]]))) }])}><Download size={13} /> Excel</Button>
           {pdf && <Button size="sm" onClick={pdf}><FileText size={13} /> PDF</Button>}
         </div>
       </div>
-      <table className="w-full text-sm">
-        <thead><tr>{head.map((h, i) => <th key={i} className="th">{h}</th>)}</tr></thead>
-        <tbody>{rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j} className="td">{c}</td>)}</tr>)}</tbody>
-      </table>
-      {rows.length === 0 && <Empty>No data for this selection</Empty>}
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead><tr>{head.map((h, i) => <th key={i} className={cn('th', i > 0 && 'text-right')}>{h}</th>)}</tr></thead>
+          <tbody>{rows.map((r, i) => <tr key={i} className="row-hover">{r.map((c, j) => <td key={j} className={cn('td', j === 0 ? 'font-semibold text-ink-800' : 'text-right tabular-nums')}>{c}</td>)}</tr>)}</tbody>
+        </table>
+      </div>
+      {rows.length === 0 && <Empty title="No data">Nothing for this selection.</Empty>}
     </div>
   )
 }
@@ -192,12 +198,14 @@ function Table({ title, head, rows, pdf }: { title: string; head: string[]; rows
 function Preview({ rows, total }: { rows: Record<string, string>[]; total: number }) {
   const head = Object.keys(rows[0] ?? {})
   return (
-    <div className="card overflow-x-auto">
-      <table className="w-full text-xs">
-        <thead><tr>{head.map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
-        <tbody>{rows.map((r, i) => <tr key={i}>{head.map((h) => <td key={h} className="td">{r[h]}</td>)}</tr>)}</tbody>
-      </table>
-      {rows.length === 0 ? <Empty>No records</Empty> : total > rows.length && <p className="px-3 py-2 text-xs text-slate-400">Showing first {rows.length} of {total}. Export for the full list.</p>}
+    <div className="card overflow-hidden">
+      <div className="max-h-[60vh] overflow-auto">
+        <table className="w-full text-xs">
+          <thead><tr>{head.map((h) => <th key={h} className="th">{h}</th>)}</tr></thead>
+          <tbody>{rows.map((r, i) => <tr key={i} className="row-hover">{head.map((h) => <td key={h} className="td whitespace-nowrap">{r[h]}</td>)}</tr>)}</tbody>
+        </table>
+      </div>
+      {rows.length === 0 ? <Empty title="No records" /> : total > rows.length && <p className="border-t border-ink-100 px-4 py-2.5 text-xs text-ink-400">Showing the first {rows.length} of {total}. Export for the full list.</p>}
     </div>
   )
 }

@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { FileText, Sparkles } from 'lucide-react'
+import { Check, FileText, Sparkles, X } from 'lucide-react'
 import { callFunction } from '../../lib/supabase'
 import type { Lookups } from '../../lib/api'
 import type { Execution, Owner, Witness } from '../../lib/types'
-import { Button, errMsg, Modal } from '../ui'
+import { Button, DropZone, errMsg, Modal } from '../ui'
 
 type Extracted = Record<string, unknown> & { owners?: Owner[]; witness_1?: Witness; witness_2?: Witness; notes?: string | null }
 
@@ -94,39 +94,52 @@ export default function AutofillDialog({ open, onClose, onApply, L, current, ini
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Auto-fill from documents" wide>
-      <div className="space-y-3 text-sm">
-        <p className="text-slate-500">Select sanction letter, title deed, ID, draft or registered deed, SRO receipt (PDF or photos).
-          Files are read once by AI and <b>not stored</b>. You review every value before it goes into the form.</p>
-        <input type="file" multiple accept="application/pdf,image/*" className="input"
-          onChange={(e) => { setFiles(Array.from(e.target.files ?? [])); setResult(null) }} />
+    <Modal open={open} onClose={onClose} title="Auto-fill from documents" icon={Sparkles} size="lg"
+      description="Files are read once by AI and are not stored. You review every value before it goes into the form."
+      footer={result ? <>
+        <Button onClick={onClose}>Cancel</Button>
+        <Button variant="primary" disabled={!pick.size} onClick={apply}><Check size={15} /> Put {pick.size} value{pick.size === 1 ? '' : 's'} in the form</Button>
+      </> : undefined}>
+      <div className="space-y-4 text-sm">
+        <DropZone multiple accept="application/pdf,image/*" onFiles={(fs) => { setFiles((cur) => [...cur, ...fs.filter((f) => !cur.some((c) => c.name === f.name && c.size === f.size))]); setResult(null) }}
+          title="Drop documents here or click to choose" hint="Sanction letter, title deed, ID, draft or registered deed, SRO receipt. PDF or photos." />
         {files.length > 0 && (
-          <ul className="flex flex-wrap gap-2">{files.map((f) => <li key={f.name} className="flex items-center gap-1 rounded bg-slate-100 px-2 py-1 text-xs"><FileText size={12} />{f.name}</li>)}</ul>
+          <ul className="flex flex-wrap gap-2">
+            {files.map((f) => (
+              <li key={f.name + f.size} className="flex items-center gap-2 rounded-xl border border-ink-200 bg-white py-1.5 pl-2.5 pr-1.5 text-xs font-medium text-ink-700 shadow-xs animate-scale-in">
+                <FileText size={14} className="text-brand-500" /><span className="max-w-48 truncate">{f.name}</span>
+                <button onClick={() => { setFiles(files.filter((x) => x !== f)); setResult(null) }} className="rounded-md p-0.5 text-ink-300 hover:bg-ink-100 hover:text-ink-600"><X size={13} /></button>
+              </li>
+            ))}
+          </ul>
         )}
-        <Button variant="primary" disabled={!files.length || busy} onClick={run}><Sparkles size={14} /> {busy ? 'Reading documents…' : 'Read documents'}</Button>
-        {err && <p className="rounded bg-red-50 px-3 py-2 text-red-700">{err}</p>}
+        <Button variant="primary" disabled={!files.length} loading={busy} onClick={run}><Sparkles size={15} /> {busy ? 'Reading documents…' : `Read ${files.length || ''} document${files.length === 1 ? '' : 's'}`}</Button>
+        {busy && <div className="space-y-2"><div className="skeleton h-9" /><div className="skeleton h-9 w-4/5" /><div className="skeleton h-9 w-3/5" /></div>}
+        {err && <p className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-rose-700">{err}</p>}
         {result && (
-          <div className="space-y-2">
-            {result.notes && <p className="rounded bg-amber-50 px-3 py-2 text-amber-800">Note: {result.notes}</p>}
-            {Object.keys(result.patch).length === 0 ? <p className="text-slate-500">Nothing new found — the form already has these details.</p> : (
-              <table className="w-full text-sm">
-                <thead><tr><th className="th w-8" /><th className="th">Field</th><th className="th">Suggested value</th><th className="th">Current</th></tr></thead>
-                <tbody>
-                  {Object.entries(result.patch).map(([k, v]) => (
-                    <tr key={k}>
-                      <td className="td"><input type="checkbox" checked={pick.has(k)} onChange={() => setPick((p) => { const n = new Set(p); n.has(k) ? n.delete(k) : n.add(k); return n })} /></td>
-                      <td className="td text-slate-500">{k.replace(/_id$/, '').replace(/_/g, ' ')}</td>
-                      <td className="td font-medium">{show(k, v)}</td>
-                      <td className="td text-slate-400">{current[k as keyof Execution] ? show(k, current[k as keyof Execution]) : '—'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+          <div className="space-y-3 animate-fade-up">
+            {result.notes && <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-900">Note: {result.notes}</p>}
+            {Object.keys(result.patch).length === 0 ? <p className="text-ink-500">Nothing new found. The form already has these details.</p> : (
+              <div className="overflow-hidden rounded-2xl border border-ink-100">
+                <table className="w-full text-sm">
+                  <thead><tr>
+                    <th className="th w-10"><input type="checkbox" checked={pick.size === Object.keys(result.patch).length}
+                      onChange={(e) => setPick(e.target.checked ? new Set(Object.keys(result.patch)) : new Set())} /></th>
+                    <th className="th">Field</th><th className="th">Suggested</th><th className="th hidden sm:table-cell">Current</th>
+                  </tr></thead>
+                  <tbody>
+                    {Object.entries(result.patch).map(([k, v]) => (
+                      <tr key={k} className="row-hover cursor-pointer" onClick={() => setPick((p) => { const n = new Set(p); n.has(k) ? n.delete(k) : n.add(k); return n })}>
+                        <td className="td"><input type="checkbox" checked={pick.has(k)} readOnly /></td>
+                        <td className="td capitalize text-ink-500">{k.replace(/_id$/, '').replace(/_/g, ' ')}</td>
+                        <td className="td font-semibold text-ink-900">{show(k, v)}</td>
+                        <td className="td hidden text-ink-400 sm:table-cell">{current[k as keyof Execution] ? show(k, current[k as keyof Execution]) : '—'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
-            <div className="flex justify-end gap-2">
-              <Button onClick={onClose}>Cancel</Button>
-              <Button variant="primary" disabled={!pick.size} onClick={apply}>Put {pick.size} value(s) in form</Button>
-            </div>
           </div>
         )}
       </div>

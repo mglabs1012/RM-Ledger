@@ -1,25 +1,182 @@
 @import "tailwindcss";
+@import "@fontsource-variable/plus-jakarta-sans/wght.css";
 
+/* ============ Design tokens ============ */
 @theme {
-  --font-sans: "Inter", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+  --font-sans: "Plus Jakarta Sans Variable", "Plus Jakarta Sans", ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif;
+
+  /* brand: orchid → violet */
+  --color-brand-50: #fdf4ff;
+  --color-brand-100: #fae8ff;
+  --color-brand-200: #f3d0fe;
+  --color-brand-300: #e9a8fb;
+  --color-brand-400: #d870f5;
+  --color-brand-500: #c044e8;
+  --color-brand-600: #a62bcc;
+  --color-brand-700: #8a21a8;
+  --color-brand-800: #721f89;
+  --color-brand-900: #5e1d70;
+
+  /* neutral ink with a faint violet cast */
+  --color-ink-50: #f8f7fc;
+  --color-ink-100: #f1eff8;
+  --color-ink-200: #e4e1ef;
+  --color-ink-300: #cdc8dd;
+  --color-ink-400: #9d97b3;
+  --color-ink-500: #736c8c;
+  --color-ink-600: #5a536f;
+  --color-ink-700: #443e57;
+  --color-ink-800: #2d2840;
+  --color-ink-900: #1c1829;
+
+  --shadow-xs: 0 1px 2px rgb(60 20 90 / 0.05);
+  --shadow-soft: 0 1px 2px rgb(60 20 90 / 0.04), 0 4px 14px -4px rgb(60 20 90 / 0.08);
+  --shadow-card: 0 1px 2px rgb(60 20 90 / 0.04), 0 8px 28px -10px rgb(60 20 90 / 0.12);
+  --shadow-pop: 0 2px 6px rgb(60 20 90 / 0.06), 0 24px 56px -16px rgb(60 20 90 / 0.28);
+  --shadow-glow: 0 8px 24px -8px rgb(192 68 232 / 0.55);
+
+  --ease-fluid: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  --animate-fade-in: fade-in 0.25s var(--ease-fluid) backwards;
+  --animate-fade-up: fade-up 0.4s var(--ease-fluid) backwards;
+  --animate-scale-in: scale-in 0.22s var(--ease-fluid) backwards;
+  --animate-pop: pop 0.35s var(--ease-spring) backwards;
+  --animate-shimmer: shimmer 1.6s linear infinite;
+
+  @keyframes fade-in { from { opacity: 0 } to { opacity: 1 } }
+  @keyframes fade-up { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
+  @keyframes scale-in { from { opacity: 0; transform: scale(0.96) translateY(4px) } to { opacity: 1; transform: none } }
+  @keyframes pop { 0% { transform: scale(0.6) } 100% { transform: scale(1) } }
+  @keyframes shimmer { from { background-position: -400px 0 } to { background-position: 400px 0 } }
 }
 
-:root { color-scheme: light; }
-html, body, #root { height: 100%; }
-body { @apply bg-slate-50 text-slate-800 antialiased text-[14px]; }
-
-.input {
-  @apply w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-sm outline-none
-         focus:border-slate-500 focus:ring-2 focus:ring-slate-200 disabled:bg-slate-100 disabled:text-slate-500;
+/* ============ Custom utilities ============ */
+@utility glass {
+  background: rgb(255 255 255 / 0.72);
+  backdrop-filter: blur(18px) saturate(1.6);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  border: 1px solid rgb(255 255 255 / 0.7);
 }
-.label { @apply mb-1 block text-xs font-medium text-slate-500; }
-.card  { @apply rounded-xl border border-slate-200 bg-white; }
-.th    { @apply sticky top-0 z-10 bg-slate-50 px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-slate-500; }
-.td    { @apply border-t border-slate-100 px-3 py-2 align-top; }
-.suggested { @apply ring-2 ring-amber-300 bg-amber-50; }
+@utility glass-dark {
+  background: rgb(28 24 41 / 0.86);
+  backdrop-filter: blur(18px) saturate(1.4);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  border: 1px solid rgb(255 255 255 / 0.08);
+}
+@utility bg-brand-gradient { background-image: linear-gradient(135deg, #ec4899 0%, #c044e8 48%, #7c3aed 100%); }
+@utility text-brand-gradient {
+  background-image: linear-gradient(135deg, #db2777 0%, #a62bcc 50%, #6d28d9 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
+}
 
-details > summary { list-style: none; cursor: pointer; }
-details > summary::-webkit-details-marker { display: none; }
+/* ============ Base ============ */
+@layer base {
+  :root { color-scheme: light; -webkit-tap-highlight-color: transparent; }
+  html, body, #root { min-height: 100%; }
+  body {
+    @apply bg-ink-50 text-ink-800 antialiased text-[14px] leading-relaxed;
+    font-feature-settings: "cv11", "ss01";
+  }
+  /* soft pink / violet light behind the whole app */
+  body::before {
+    content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background:
+      radial-gradient(900px 520px at 8% -8%, rgb(236 72 153 / 0.10), transparent 60%),
+      radial-gradient(800px 600px at 100% 0%, rgb(139 92 246 / 0.12), transparent 60%),
+      radial-gradient(700px 500px at 50% 110%, rgb(192 68 232 / 0.07), transparent 60%),
+      linear-gradient(180deg, #fbf9ff 0%, #f6f3fc 100%);
+  }
+  ::selection { background: rgb(192 68 232 / 0.18); }
+  h1, h2, h3 { @apply tracking-tight text-ink-900; }
 
-@keyframes flash { from { background-color: #fef9c3; } to { background-color: transparent; } }
+  /* thin, tinted scrollbars */
+  * { scrollbar-width: thin; scrollbar-color: rgb(157 151 179 / 0.45) transparent; }
+  *::-webkit-scrollbar { width: 8px; height: 8px; }
+  *::-webkit-scrollbar-thumb { background: rgb(157 151 179 / 0.4); border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+  *::-webkit-scrollbar-thumb:hover { background-color: rgb(157 151 179 / 0.7); }
+
+  /* custom checkbox + radio everywhere */
+  input[type="checkbox"], input[type="radio"] {
+    @apply relative size-[18px] shrink-0 cursor-pointer appearance-none border-[1.5px] border-ink-300 bg-white shadow-xs
+           transition-all duration-200 hover:border-brand-400 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/15
+           disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  input[type="checkbox"] { border-radius: 6px; }
+  input[type="radio"] { border-radius: 99px; }
+  input[type="checkbox"]:checked, input[type="checkbox"]:indeterminate, input[type="radio"]:checked {
+    border-color: transparent;
+    background-image: linear-gradient(135deg, #ec4899 0%, #c044e8 48%, #7c3aed 100%);
+    box-shadow: 0 2px 8px -2px rgb(192 68 232 / 0.6);
+  }
+  input[type="checkbox"]:checked::after, input[type="checkbox"]:indeterminate::after {
+    content: ""; position: absolute; inset: 0;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / 13px no-repeat;
+    animation: pop 0.3s var(--ease-spring);
+  }
+  input[type="checkbox"]:indeterminate::after {
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M4 8h8'/%3E%3C/svg%3E") center / 13px no-repeat;
+  }
+  input[type="radio"]:checked::after {
+    content: ""; position: absolute; inset: 4.5px; border-radius: 99px; background: white; animation: pop 0.3s var(--ease-spring);
+  }
+
+  input[type="date"]::-webkit-calendar-picker-indicator,
+  input[type="time"]::-webkit-calendar-picker-indicator { opacity: 0.5; cursor: pointer; transition: opacity .2s; }
+  input[type="date"]::-webkit-calendar-picker-indicator:hover,
+  input[type="time"]::-webkit-calendar-picker-indicator:hover { opacity: 0.9; }
+  input[type="number"]::-webkit-inner-spin-button { opacity: 0.4; }
+}
+
+/* ============ Components (utilities can still override these) ============ */
+@layer components {
+  .card { @apply rounded-2xl border border-ink-200/70 bg-white/85 shadow-card backdrop-blur-sm; }
+  .card-flat { @apply rounded-xl border border-ink-200/70 bg-white; }
+
+  .input {
+    @apply w-full rounded-xl border border-ink-200 bg-white/90 px-3 py-2 text-sm text-ink-800 shadow-xs outline-none
+           transition-[border-color,box-shadow,background-color] duration-200 placeholder:text-ink-400
+           hover:border-ink-300
+           focus:border-brand-400 focus:bg-white focus:ring-4 focus:ring-brand-500/12
+           disabled:cursor-not-allowed disabled:bg-ink-100/70 disabled:text-ink-400;
+  }
+  textarea.input { @apply min-h-20 resize-y leading-relaxed; }
+  input[type="date"].input, input[type="time"].input { @apply cursor-pointer; }
+  .label { @apply mb-1.5 block text-[12px] font-semibold text-ink-500; }
+
+  .th {
+    @apply sticky top-0 z-10 whitespace-nowrap border-b border-ink-200/70 bg-ink-50/95 px-4 py-3 text-left text-[11px] font-bold uppercase
+           tracking-[0.06em] text-ink-500 backdrop-blur;
+  }
+  .td { @apply border-t border-ink-100 px-4 py-3 align-top; }
+  tbody tr:first-child > .td { @apply border-t-0; }
+  .row-hover { @apply transition-colors duration-150 hover:bg-brand-50/50; }
+
+  .suggested { @apply bg-amber-50 ring-2 ring-amber-300/80; }
+  .press { @apply transition-transform duration-150 active:scale-[0.98]; }
+
+  .skeleton {
+    background: linear-gradient(90deg, rgb(241 239 248) 0%, rgb(250 232 255 / 0.7) 50%, rgb(241 239 248) 100%);
+    background-size: 800px 100%; animation: var(--animate-shimmer); border-radius: 10px;
+  }
+}
+
+/* ============ Motion helpers ============ */
+/* height-auto collapse with grid rows: smooth both ways */
+.collapse-grid { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.38s var(--ease-fluid), opacity 0.3s var(--ease-fluid); }
+.collapse-grid[data-open="true"] { grid-template-rows: 1fr; opacity: 1; }
+.collapse-grid > .collapse-inner { min-height: 0; overflow: hidden; }
+.collapse-grid[data-settled="true"] > .collapse-inner { overflow: visible; }
+
+@keyframes flash { from { background-color: rgb(250 232 255); } to { background-color: transparent; } }
 .flash { animation: flash 2.5s ease-out; }
+
+@keyframes wiggle { 0%, 100% { transform: rotate(0) } 20% { transform: rotate(-14deg) } 40% { transform: rotate(12deg) } 60% { transform: rotate(-8deg) } 80% { transform: rotate(4deg) } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

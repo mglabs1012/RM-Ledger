@@ -15,7 +15,7 @@ export default function App() {
   const { session, profile, loading, role } = useAuth()
 
   if (!isConfigured) return <SetupNeeded />
-  if (loading) return <Spinner />
+  if (loading) return <Spinner className="h-dvh" />
   if (!session) return <Login />
   if (profile && !profile.active) return <Login blocked />
 
@@ -36,9 +36,10 @@ export default function App() {
 
 function SetupNeeded() {
   return (
-    <div className="mx-auto mt-24 max-w-md card p-6 text-sm">
-      <h1 className="mb-2 text-lg font-semibold">RM Ledger — setup needed</h1>
-      <p className="text-slate-600">
+    <div className="mx-auto mt-24 max-w-md card p-7 text-sm">
+      <img src="/icon.svg" className="mb-4 size-11 rounded-2xl shadow-glow" alt="" />
+      <h1 className="mb-2 text-lg font-bold">RM Ledger: setup needed</h1>
+      <p className="leading-relaxed text-ink-600">
         Supabase keys are missing. Copy <code>.env.example</code> to <code>.env.local</code> and fill in
         <code> VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code>, then restart. See <code>SETUP.md</code>.
       </p>

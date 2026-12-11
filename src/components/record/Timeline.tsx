@@ -1,13 +1,13 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { AlertTriangle, CheckCircle2, FileUp, MessageSquare, Pencil, Plus, Sparkles, Truck, UserCheck } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, FileUp, History, MessageSquare, Pencil, Plus, Send, Sparkles, Truck, UserCheck } from 'lucide-react'
 import { addEvent, useEvents, type Lookups } from '../../lib/api'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
-import { fmtDateTime, labelOf } from '../../lib/format'
+import { cn, fmtDateTime, labelOf } from '../../lib/format'
 import type { ExecEvent } from '../../lib/types'
-import { errMsg } from '../ui'
+import { Collapse, errMsg } from '../ui'
 
 const ICON: Record<string, typeof Pencil> = {
   created: Plus, imported: Plus, updated: Pencil, status_changed: CheckCircle2, assigned: UserCheck, remark: MessageSquare,
@@ -25,6 +25,7 @@ export default function Timeline({ executionId, L }: { executionId: string; L: L
   const { data: events = [] } = useEvents(executionId)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
+  const [moreChips, setMoreChips] = useState(false)
 
   async function remark(msg: string) {
     const m = msg.trim()
@@ -54,59 +55,85 @@ export default function Timeline({ executionId, L }: { executionId: string; L: L
   }
 
   const remarks = L.kind('remark')
+  const first = remarks.slice(0, 5), rest = remarks.slice(5)
+  const chip = (r: { id: string; label: string }) => (
+    <button key={r.id} disabled={busy} onClick={() => remark(r.label)}
+      className="rounded-full border border-ink-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-ink-600 transition-all duration-200 hover:border-brand-300 hover:bg-brand-50 hover:text-brand-700 active:scale-95 disabled:opacity-50">
+      {r.label}
+    </button>
+  )
 
   return (
-    <div className="card flex h-full flex-col">
-      <div className="border-b border-slate-100 px-4 py-3 text-sm font-semibold">Timeline</div>
-      <div className="space-y-2 border-b border-slate-100 p-3">
-        <div className="flex flex-wrap gap-1">
-          {remarks.map((r) => (
-            <button key={r.id} disabled={busy} onClick={() => remark(r.label)}
-              className="rounded-full border border-slate-200 px-2 py-0.5 text-[11px] text-slate-600 hover:border-slate-500 hover:bg-slate-50">{r.label}</button>
-          ))}
-        </div>
-        <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); remark(text) }}>
-          <input className="input" placeholder="Add a remark…" value={text} onChange={(e) => setText(e.target.value)} />
-          <button disabled={busy || !text.trim()} className="rounded-md bg-slate-900 px-3 text-sm text-white disabled:opacity-40">Add</button>
-        </form>
+    <div className="card flex h-full flex-col overflow-hidden">
+      <div className="flex items-center gap-2.5 border-b border-ink-100 px-4 py-3.5">
+        <span className="flex size-8 items-center justify-center rounded-lg bg-brand-gradient text-white shadow-glow"><History size={15} /></span>
+        <span className="text-[15px] font-bold text-ink-900">Timeline</span>
+        <span className="ml-auto rounded-full bg-ink-100 px-2 py-0.5 text-[11px] font-semibold text-ink-500">{events.length}</span>
       </div>
-      <ol className="flex-1 space-y-0 overflow-y-auto p-3">
-        {events.map((ev) => <Item key={ev.id} ev={ev} L={L} show={show} />)}
-        {events.length === 0 && <li className="py-6 text-center text-sm text-slate-400">No activity yet</li>}
+
+      <div className="space-y-2.5 border-b border-ink-100 bg-gradient-to-b from-brand-50/40 to-transparent p-3.5">
+        <form className="relative" onSubmit={(e) => { e.preventDefault(); remark(text) }}>
+          <input className="input h-11 rounded-2xl pr-12" placeholder="Write a remark…" value={text} onChange={(e) => setText(e.target.value)} />
+          <button disabled={busy || !text.trim()} title="Add remark"
+            className="absolute right-1.5 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-xl bg-brand-gradient text-white shadow-glow transition-all active:scale-90 disabled:opacity-30 disabled:shadow-none">
+            <Send size={14} />
+          </button>
+        </form>
+        <div className="flex flex-wrap gap-1.5">
+          {first.map(chip)}
+          {rest.length > 0 && (
+            <button onClick={() => setMoreChips(!moreChips)} className="inline-flex items-center gap-0.5 rounded-full px-2 py-1 text-[11px] font-semibold text-brand-600 hover:bg-brand-50">
+              {moreChips ? 'Less' : `+${rest.length} more`}<ChevronDown size={12} className={cn('transition-transform duration-300', moreChips && 'rotate-180')} />
+            </button>
+          )}
+        </div>
+        {rest.length > 0 && <Collapse open={moreChips}><div className="flex flex-wrap gap-1.5 pt-0.5">{rest.map(chip)}</div></Collapse>}
+      </div>
+
+      <ol className="flex-1 overflow-y-auto overscroll-contain px-4 py-4">
+        {events.map((ev, i) => <Item key={ev.id} ev={ev} L={L} show={show} last={i === events.length - 1} />)}
+        {events.length === 0 && <li className="py-10 text-center text-sm text-ink-400">No activity yet</li>}
       </ol>
     </div>
   )
 }
 
-function Item({ ev, L, show }: { ev: ExecEvent; L: Lookups; show: (k: string, v: unknown) => string }) {
+function Item({ ev, L, show, last }: { ev: ExecEvent; L: Lookups; show: (k: string, v: unknown) => string; last: boolean }) {
   const [open, setOpen] = useState(false)
   const Icon = ICON[ev.type] ?? Pencil
   const who = L.profileById[ev.actor ?? '']?.full_name ?? 'System'
   const as = ev.acting_as ? ` (as ${L.profileById[ev.acting_as]?.full_name ?? '?'})` : ''
-  const tone = ev.type === 'issue_raised' ? 'text-red-600 bg-red-50' : ev.type === 'remark' ? 'text-blue-600 bg-blue-50' : 'text-slate-500 bg-slate-100'
+  const tone = ev.type === 'issue_raised' ? 'bg-rose-100 text-rose-600 ring-rose-200'
+    : ev.type === 'remark' ? 'bg-brand-gradient text-white ring-brand-200 shadow-glow'
+      : ['issue_resolved', 'delivered', 'paid', 'billed'].includes(ev.type) ? 'bg-emerald-50 text-emerald-600 ring-emerald-200'
+        : 'bg-white text-ink-500 ring-ink-200'
   const diffKeys = Object.keys(ev.diff ?? {})
   return (
-    <li className="relative flex gap-3 pb-3">
-      <span className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${tone}`}><Icon size={13} /></span>
+    <li className="relative flex gap-3 pb-5 animate-fade-up">
+      {!last && <span className="absolute bottom-0 left-[13px] top-8 w-px bg-gradient-to-b from-ink-200 to-ink-100" />}
+      <span className={cn('relative mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full ring-1', tone)}><Icon size={13} /></span>
       <div className="min-w-0 flex-1 text-sm">
-        <div className={ev.type === 'remark' ? 'font-medium text-slate-900' : 'text-slate-700'}>{ev.message}</div>
-        <div className="text-xs text-slate-400">{who}{as} · {fmtDateTime(ev.created_at)}{ev.admin_only && ' · admin only'}</div>
+        <div className={cn(ev.type === 'remark' ? 'rounded-2xl rounded-tl-md bg-brand-50/80 px-3 py-2 font-medium text-ink-900 ring-1 ring-inset ring-brand-100' : 'text-ink-700')}>{ev.message}</div>
+        <div className="mt-1 text-[11px] text-ink-400">{who}{as} · {fmtDateTime(ev.created_at)}{ev.admin_only && ' · admin only'}</div>
         {ev.type === 'updated' && diffKeys.length > 0 && (
           <>
-            <button className="text-xs text-slate-500 underline" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'} changes</button>
-            {open && (
-              <table className="mt-1 w-full text-xs">
-                <tbody>
-                  {diffKeys.map((k) => (
-                    <tr key={k} className="border-t border-slate-100">
-                      <td className="py-1 pr-2 text-slate-500">{labelOf(k.replace(/_id$/, ''))}</td>
-                      <td className="py-1 pr-2 text-red-600 line-through">{show(k, ev.diff![k][0])}</td>
-                      <td className="py-1 text-emerald-700">{show(k, ev.diff![k][1])}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
+            <button className="mt-1 inline-flex items-center gap-0.5 text-[11px] font-semibold text-brand-600 hover:text-brand-700" onClick={() => setOpen(!open)}>
+              {open ? 'Hide' : 'Show'} {diffKeys.length} change{diffKeys.length > 1 && 's'} <ChevronDown size={12} className={cn('transition-transform duration-300', open && 'rotate-180')} />
+            </button>
+            <Collapse open={open}>
+              <div className="mt-2 space-y-1.5 rounded-xl border border-ink-100 bg-ink-50/60 p-2.5 text-xs">
+                {diffKeys.map((k) => (
+                  <div key={k}>
+                    <div className="font-semibold text-ink-500">{labelOf(k.replace(/_id$/, ''))}</div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded bg-rose-50 px-1.5 text-rose-600 line-through">{show(k, ev.diff![k][0])}</span>
+                      <span className="text-ink-300">→</span>
+                      <span className="rounded bg-emerald-50 px-1.5 text-emerald-700">{show(k, ev.diff![k][1])}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </Collapse>
           </>
         )}
       </div>
