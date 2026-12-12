@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Building2, DatabaseBackup, FileSpreadsheet, ListChecks, Save, Settings2, Sparkles, Users as UsersIcon, type LucideIcon } from 'lucide-react'
+import { Building2, DatabaseBackup, Trash2, FileSpreadsheet, ListChecks, Save, Settings2, Sparkles, Users as UsersIcon, type LucideIcon } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 import { useSettings } from '../lib/api'
 import { cn } from '../lib/format'
@@ -13,14 +13,16 @@ import Banks from '../components/admin/Banks'
 import Dropdowns from '../components/admin/Dropdowns'
 import ImportWizard from '../components/admin/ImportWizard'
 import BackupPanel from '../components/admin/BackupPanel'
+import Trash from '../components/admin/Trash'
 
-type Tab = 'users' | 'banks' | 'dropdowns' | 'import' | 'backup' | 'settings'
+type Tab = 'users' | 'banks' | 'dropdowns' | 'import' | 'backup' | 'trash' | 'settings'
 const TABS: { key: Tab; label: string; icon: LucideIcon; hint: string }[] = [
   { key: 'users', label: 'Team', icon: UsersIcon, hint: 'Logins for your staff' },
   { key: 'banks', label: 'Banks & branches', icon: Building2, hint: 'Add one or import a list' },
   { key: 'dropdowns', label: 'Lists', icon: ListChecks, hint: 'Issues, remarks, SRO offices' },
   { key: 'import', label: 'Import records', icon: FileSpreadsheet, hint: 'From a bank Excel sheet' },
   { key: 'backup', label: 'Backup', icon: DatabaseBackup, hint: 'Download or restore' },
+  { key: 'trash', label: 'Trash & clean-up', icon: Trash2, hint: 'Restore or delete for good' },
   { key: 'settings', label: 'Settings', icon: Settings2, hint: 'Firm details' },
 ]
 
@@ -57,6 +59,7 @@ export default function Admin() {
           {tab === 'dropdowns' && <Dropdowns />}
           {tab === 'import' && <ImportWizard />}
           {tab === 'backup' && <BackupPanel />}
+          {tab === 'trash' && <Trash />}
           {tab === 'settings' && <SettingsForm />}
         </div>
       </div>

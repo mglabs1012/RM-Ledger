@@ -88,14 +88,14 @@ export const useDeeds = (id: string | undefined) =>
   useQuery({
     queryKey: ['deeds', id],
     enabled: Boolean(id) && id !== 'new',
-    queryFn: async () => throwIf(await supabase.from('deed_versions').select('*').eq('execution_id', id!).order('version', { ascending: false })) as DeedVersion[],
+    queryFn: async () => throwIf(await supabase.from('deed_versions').select('*').eq('execution_id', id!).is('deleted_at', null).order('version', { ascending: false })) as DeedVersion[],
   })
 
 export function useAllDeedFlags() {
   return useQuery({
     queryKey: ['deed-flags'],
     queryFn: async () => {
-      const rows = await fetchAll<{ execution_id: string }>((a, b) => supabase.from('deed_versions').select('execution_id').eq('is_current', true).range(a, b))
+      const rows = await fetchAll<{ execution_id: string }>((a, b) => supabase.from('deed_versions').select('execution_id').eq('is_current', true).is('deleted_at', null).range(a, b))
       return new Set(rows.map((r) => r.execution_id))
     },
   })
@@ -174,9 +174,25 @@ export async function openDeed(path: string) {
   window.open(data.signedUrl, '_blank', 'noopener')
 }
 
+/** Move a deed version to the trash (admin). The file stays until the trash is emptied. */
 export async function deleteDeed(d: DeedVersion) {
-  throwIf(await supabase.from('deed_versions').delete().eq('id', d.id))
-  await supabase.storage.from('final-deeds').remove([d.path])
+  throwIf(await supabase.from('deed_versions').update({ deleted_at: new Date().toISOString(), is_current: false }).eq('id', d.id))
+}
+
+/* ---------- trash (admin) ---------- */
+export async function purgeDeeds(rows: { id: string; path: string }[]) {
+  if (!rows.length) return
+  const paths = rows.map((r) => r.path)
+  for (let i = 0; i < paths.length; i += 100) await supabase.storage.from('final-deeds').remove(paths.slice(i, i + 100))
+  for (let i = 0; i < rows.length; i += 200) throwIf(await supabase.from('deed_versions').delete().in('id', rows.slice(i, i + 200).map((r) => r.id)))
+}
+export async function purgeRecords(ids: string[]) {
+  for (let i = 0; i < ids.length; i += 200) {
+    const part = ids.slice(i, i + 200)
+    const deeds = throwIf(await supabase.from('deed_versions').select('id, path').in('execution_id', part)) as { id: string; path: string }[]
+    await purgeDeeds(deeds)
+    throwIf(await supabase.from('executions').delete().in('id', part))
+  }
 }
 
 export async function saveBilling(b: Partial<Billing> & { execution_id: string }) {

@@ -210,18 +210,5 @@ insert into public.masters (kind, "group", label, sort) values
   ('sro','DIG Udaipur','SRO Udaipur 2',0)
 on conflict (kind, label) do nothing;
 
--- Sample banks (rename / deactivate as needed)
-insert into public.banks (name, short_code, type, sort, checklist, mis_columns) values
-  ('State Bank of India','SBI','Bank',1,
-   '["Sanction letter","Original title deed","Chain documents","Property tax receipt","Owner ID & photo","Bank format / draft"]',
-   '[{"key":"ref_no","label":"Our Ref"},{"key":"branch","label":"Branch"},{"key":"loan_account_no","label":"Loan A/c"},{"key":"borrower_name","label":"Borrower"},{"key":"owners","label":"Mortgagor"},{"key":"sro","label":"SRO"},{"key":"execution_date","label":"Execution Date"},{"key":"document_no","label":"Doc No"},{"key":"registration_date","label":"Reg. Date"},{"key":"status","label":"Status"},{"key":"remarks","label":"Remarks"}]'),
-  ('HDFC Bank','HDFC','Bank',2,'["Sanction letter","Original title deed","Owner ID & photo","Bank format / draft"]','[]'),
-  ('ICICI Bank','ICICI','Bank',3,'["Sanction letter","Original title deed","Owner ID & photo"]','[]'),
-  ('Axis Bank','AXIS','Bank',4,'[]','[]'),
-  ('Bank of Baroda','BOB','Bank',5,'[]','[]'),
-  ('Punjab National Bank','PNB','Bank',6,'[]','[]'),
-  ('AU Small Finance Bank','AU','SFB',7,'[]','[]'),
-  ('Bajaj Housing Finance','BAJAJ','HFC',8,'[]','[]'),
-  ('LIC Housing Finance','LICHF','HFC',9,'[]','[]'),
-  ('Aavas Financiers','AAVAS','HFC',10,'[]','[]')
-on conflict (name) do nothing;
+-- Banks / NBFCs come from the migration 20261212000001 (your working lenders).
+

@@ -3,7 +3,7 @@ import {
   type ButtonHTMLAttributes, type CSSProperties, type ReactNode, type RefObject,
 } from 'react'
 import { createPortal } from 'react-dom'
-import { AlertTriangle, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Inbox, Search, UploadCloud, X, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, Inbox, Search, UploadCloud, X, type LucideIcon, Plus } from 'lucide-react'
 import { cn } from '../lib/format'
 import { statusMeta, type Status } from '../lib/types'
 
@@ -111,7 +111,7 @@ export function Badge({ children, tone = 'ink', className }: { children: ReactNo
     ink: 'bg-ink-100 text-ink-600', brand: 'bg-brand-50 text-brand-700',
     rose: 'bg-red-50 text-red-700', amber: 'bg-amber-50 text-amber-800', emerald: 'bg-emerald-50 text-emerald-700',
   }[tone]
-  return <span className={cn('inline-flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[11px] font-medium', t, className)}>{children}</span>
+  return <span className={cn('inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium', t, className)}>{children}</span>
 }
 
 /** Material filter chip. */
@@ -119,7 +119,7 @@ export function Chip({ active, onClick, children, count, tone = 'brand' }: { act
   const on = { brand: 'bg-brand-100 text-brand-900', slate: 'bg-brand-100 text-brand-900', red: 'bg-red-100 text-red-900', amber: 'bg-amber-100 text-amber-900' }[tone]
   return (
     <button type="button" onClick={onClick}
-      className={cn('inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border px-3 text-[13px] font-medium transition-colors duration-150',
+      className={cn('inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-[13px] font-medium transition-colors duration-150',
         active ? cn('border-transparent', on) : 'border-ink-300 bg-white text-ink-700 hover:bg-ink-50')}>
       {active && <Check size={14} strokeWidth={2.5} className="-ml-0.5 animate-pop" />}
       {children}
@@ -149,12 +149,12 @@ export function StatCard({ label, value, icon: Icon, tone = 'brand', active, onC
 }) {
   return (
     <button type="button" onClick={onClick} title={hint}
-      className={cn('group flex items-center gap-3 rounded-2xl border p-3 text-left transition-all duration-200 ease-fluid sm:p-3.5',
-        active ? 'border-brand-600 bg-brand-50/60 ring-1 ring-brand-600' : 'border-ink-200 bg-white hover:border-ink-300 hover:shadow-card')}>
-      <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-xl', TONE[tone])}><Icon size={18} /></span>
+      className={cn('group flex min-w-0 flex-1 items-center gap-2.5 rounded-full px-2.5 py-2 text-left transition-colors duration-150',
+        active ? 'bg-brand-100 text-brand-900' : 'hover:bg-ink-900/[0.04]')}>
+      <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-full', TONE[tone])}><Icon size={16} /></span>
       <span className="min-w-0">
-        <span className="block text-[22px] font-semibold leading-none tabular-nums text-ink-900">{value}</span>
-        <span className="mt-1 block truncate text-xs text-ink-500">{label}</span>
+        <span className="block text-lg font-semibold leading-tight tabular-nums text-ink-900">{value}</span>
+        <span className={cn('block truncate text-[11.5px] leading-tight', active ? 'text-brand-800' : 'text-ink-500')}>{label}</span>
       </span>
     </button>
   )
@@ -294,12 +294,12 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
   value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; className?: string; tone?: (v: T) => string | undefined
 }) {
   return (
-    <div className={cn('flex h-10 rounded-[10px] border border-ink-300 bg-white p-0.5', className)}>
+    <div className={cn('flex h-10 rounded-full border border-ink-300 bg-white p-0.5', className)}>
       {options.map((o) => {
         const on = o.value === value
         return (
           <button key={o.value} type="button" onClick={() => onChange(o.value)}
-            className={cn('flex flex-1 items-center justify-center gap-1 rounded-lg px-2 text-[13px] font-medium transition-all duration-150',
+            className={cn('flex flex-1 items-center justify-center gap-1 rounded-full px-2 text-[13px] font-medium transition-all duration-150',
               on ? (tone?.(o.value) ?? 'bg-brand-100 text-brand-900') : 'text-ink-600 hover:bg-ink-50')}>
             {on && <Check size={13} strokeWidth={2.6} className="animate-pop" />}{o.label}
           </button>
@@ -408,9 +408,11 @@ export type Opt = { value: string; label: string; hint?: string; group?: string 
 export const toOpts = <T,>(arr: T[], value: (x: T) => string, label: (x: T) => string, hint?: (x: T) => string | undefined, group?: (x: T) => string | undefined): Opt[] =>
   arr.map((x) => ({ value: value(x), label: label(x), hint: hint?.(x), group: group?.(x) }))
 
-export function Select({ value, onChange, options, placeholder = 'Select…', searchable, clearable, disabled, className, size = 'md', suggested, emptyLabel, minWidth, prefix, title, dark, icon: Icon }: {
+export function Select({ value, onChange, options, placeholder = 'Select…', searchable, clearable, disabled, className, size = 'md', suggested, emptyLabel, minWidth, prefix, title, dark, icon: Icon, onCreate, createLabel = 'Add' }: {
   value: string | null | undefined; onChange: (v: string) => void; options: Opt[]; placeholder?: string; searchable?: boolean; clearable?: boolean
   disabled?: boolean; className?: string; size?: 'sm' | 'md'; suggested?: boolean; emptyLabel?: string; minWidth?: number; prefix?: ReactNode; title?: string; dark?: boolean; icon?: LucideIcon
+  /** shows an "Add …" row for what was typed in the search box */
+  onCreate?: (text: string) => void; createLabel?: string
 }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
@@ -422,7 +424,9 @@ export function Select({ value, onChange, options, placeholder = 'Select…', se
   useDismiss([btn, pop], open, () => setOpen(false))
 
   const all = useMemo(() => (emptyLabel != null ? [{ value: '', label: emptyLabel }, ...options] : options), [options, emptyLabel])
-  const showSearch = searchable ?? all.length > 8
+  const showSearch = searchable ?? (all.length > 8 || !!onCreate)
+  const typed = q.trim()
+  const canCreate = !!onCreate && typed.length > 1 && !all.some((o) => o.label.toLowerCase() === typed.toLowerCase())
   const filtered = useMemo(() => {
     const s = q.trim().toLowerCase()
     return s ? all.filter((o) => `${o.label} ${o.hint ?? ''} ${o.group ?? ''}`.toLowerCase().includes(s)) : all
@@ -443,7 +447,7 @@ export function Select({ value, onChange, options, placeholder = 'Select…', se
     }
     if (e.key === 'ArrowDown') { e.preventDefault(); setActive((a) => Math.min(filtered.length - 1, a + 1)) }
     else if (e.key === 'ArrowUp') { e.preventDefault(); setActive((a) => Math.max(0, a - 1)) }
-    else if (e.key === 'Enter') { e.preventDefault(); if (filtered[active]) choose(filtered[active].value) }
+    else if (e.key === 'Enter') { e.preventDefault(); if (filtered[active]) choose(filtered[active].value); else if (canCreate) { onCreate!(typed); setOpen(false) } }
     else if (e.key === 'Tab') setOpen(false)
   }
 
@@ -452,7 +456,7 @@ export function Select({ value, onChange, options, placeholder = 'Select…', se
     <>
       <button ref={btn} type="button" disabled={disabled} onClick={() => setOpen((o) => !o)} onKeyDown={onKey} title={title}
         aria-haspopup="listbox" aria-expanded={open}
-        className={cn('input flex items-center gap-2 text-left', size === 'sm' ? 'h-8 rounded-lg px-2.5 py-0 text-[13px]' : 'h-10',
+        className={cn('input flex items-center gap-2 text-left', size === 'sm' ? 'h-8 rounded-full px-3 py-0 text-[13px]' : 'h-10',
           open && 'border-brand-600 ring-1 ring-brand-600', suggested && 'suggested',
           dark && 'border-white/15 bg-white/10 text-white hover:border-white/30 focus:border-white/40 focus:ring-0', className)}>
         {Icon && <Icon size={size === 'sm' ? 14 : 16} className="shrink-0 text-ink-500" />}
@@ -472,7 +476,7 @@ export function Select({ value, onChange, options, placeholder = 'Select…', se
             <div className="relative border-b border-ink-200 p-2">
               <Search size={15} className="pointer-events-none absolute left-5 top-1/2 -translate-y-1/2 text-ink-400" />
               <input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setActive(0) }} onKeyDown={onKey}
-                placeholder="Search…" className="h-9 w-full rounded-full bg-ink-100 pl-9 pr-3 text-sm outline-none placeholder:text-ink-400 focus:bg-ink-200/60" />
+                placeholder={onCreate ? 'Search or type a new name…' : 'Search…'} className="h-9 w-full rounded-full bg-ink-100 pl-9 pr-3 text-sm outline-none placeholder:text-ink-400 focus:bg-ink-200/60" />
             </div>
           )}
           <div ref={list} className="overflow-y-auto overscroll-contain py-1.5" tabIndex={-1} onKeyDown={onKey}>
@@ -495,7 +499,13 @@ export function Select({ value, onChange, options, placeholder = 'Select…', se
                 </div>
               )
             })}
-            {filtered.length === 0 && <div className="px-4 py-6 text-center text-sm text-ink-500">No matches for “{q}”</div>}
+            {filtered.length === 0 && !canCreate && <div className="px-4 py-6 text-center text-sm text-ink-500">{onCreate ? 'Type a name to add it' : <>No matches for “{q}”</>}</div>}
+            {canCreate && (
+              <button type="button" onClick={() => { onCreate!(typed); setOpen(false) }}
+                className="mt-1 flex w-full items-center gap-2 border-t border-ink-100 px-4 py-2.5 text-left text-sm font-medium text-brand-700 hover:bg-brand-50">
+                <Plus size={16} /> {createLabel} “{typed}”
+              </button>
+            )}
           </div>
         </div>, document.body)}
     </>
@@ -552,7 +562,7 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date', clear
   return (
     <>
       <button ref={btn} type="button" disabled={disabled} onClick={() => setOpen((o) => !o)} onKeyDown={onKey}
-        className={cn('input flex items-center gap-2 text-left', size === 'sm' ? 'h-8 rounded-lg px-2.5 py-0 text-[13px]' : 'h-10',
+        className={cn('input flex items-center gap-2 text-left', size === 'sm' ? 'h-8 rounded-full px-3 py-0 text-[13px]' : 'h-10',
           open && 'border-brand-600 ring-1 ring-brand-600', suggested && 'suggested', className)}>
         <CalendarDays size={size === 'sm' ? 14 : 16} className={cn('shrink-0', value ? 'text-brand-600' : 'text-ink-500')} />
         <span className={cn('min-w-0 flex-1 truncate', value ? 'text-ink-900' : 'text-ink-400')}>{value ? niceDate(value) : placeholder}</span>

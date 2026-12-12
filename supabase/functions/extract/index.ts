@@ -31,11 +31,12 @@ const FIELDS = {
   notes: str,
 }
 const SCHEMA = { type: 'object', additionalProperties: false, properties: FIELDS, required: Object.keys(FIELDS) }
-const NUMERIC = new Set(['loan_amount', 'area', 'stamp_duty', 'registration_fee', 'other_charges'])
+const NUMERIC = new Set(['loan_amount', 'area', 'stamp_duty', 'surcharge', 'registration_fee', 'scanning_fee', 'copying_fee', 'other_fee', 'total'])
 
 // Mode "deed": the executed / registered deed PDF uploaded after execution — fees for billing and registration details.
 const DEED_FIELDS = {
-  stamp_duty: str, registration_fee: str, other_charges: str,
+  stamp_duty: str, surcharge: str, registration_fee: str, scanning_fee: str, copying_fee: str, other_fee: str, total: str,
+  receipt_no: str, receipt_date: str, grn_no: str,
   document_no: str, book_no: str, volume_no: str, page_from: str, page_to: str,
   registration_date: str, execution_date: str, sro_name: str,
 }
@@ -44,9 +45,15 @@ const DEED_SYSTEM = `You read an executed and registered Indian mortgage / prope
 Sub-Registrar endorsement pages, e-stamp certificate and registration fee receipt.
 Rules:
 - Return only what the document states; use "" for anything not present — never guess.
-- stamp_duty = total stamp duty paid (e-stamp / stamp paper / surcharge included) in rupees, plain number.
-- registration_fee = registration fee charged by the Sub-Registrar in rupees, plain number.
-- other_charges = any other government charges on the receipt (scanning, copying, user charges) added together, plain number.
+- The fee receipt (शुल्क रसीद / Receipt of fees) and e-stamp certificate list the amounts. Read each line into:
+  stamp_duty = मुद्रांक कर / stamp duty (without surcharge); surcharge = अधिभार / surcharge on stamp duty (cow protection,
+  infrastructure, etc. added together); registration_fee = पंजीयन शुल्क; scanning_fee = स्कैनिंग शुल्क; copying_fee =
+  प्रतिलिपि / folio / copying fee; other_fee = every other government charge on the receipt added together;
+  total = the total shown on the receipt (कुल योग). All amounts in rupees as plain numbers.
+- Check your arithmetic: the lines should add up to the total. If the receipt shows no total, add the lines yourself. If the
+  lines and the printed total disagree, keep the printed total and the lines as printed.
+- If stamp duty was paid by e-stamp and the e-stamp shows stamp duty and surcharge separately, use those amounts.
+- receipt_no = receipt number; receipt_date as YYYY-MM-DD; grn_no = e-GRAS GRN or e-stamp certificate number.
 - document_no, book_no, volume_no, page_from, page_to = registration details from the SRO endorsement ("दस्तावेज़ संख्या", "पुस्तक संख्या",
   "जिल्द", "पृष्ठ"). registration_date and execution_date as YYYY-MM-DD. sro_name = the Sub-Registrar office.`
 
@@ -64,7 +71,11 @@ function clean(v: unknown, key = ''): unknown {
 const SYSTEM = `You extract data from Indian property and mortgage documents (sale deeds, title deeds, sanction letters,
 REM / MODT / mortgage deeds, SRO registration receipts and endorsements, ID cards). Documents may be in Hindi, English or both.
 Rules:
+- Your only job is to fill the fields below for a law firm's mortgage execution register. Do not summarise or comment.
 - Return only what the documents actually state. Use an empty string "" for anything not present — never guess.
+- Reason carefully before answering: compare all documents, prefer the most authoritative one (sanction letter for loan
+  details, title deed / patta for property and owners, SRO slip for dates), and make numbers consistent (amounts in rupees,
+  area with its unit).
 - Write names and addresses in English (transliterate Hindi names, e.g. "रामेश्वर लाल" → "Rameshwar Lal").
 - Dates as YYYY-MM-DD. Amounts as plain numbers in rupees (no commas or symbols).
 - bank_name = the lender (bank / NBFC / housing finance company), usually on the sanction letter letterhead or in the mortgage deed
@@ -143,7 +154,7 @@ Deno.serve(async (req) => {
       max_tokens: 16000,
       system: mode === 'deed' ? DEED_SYSTEM : SYSTEM,
       messages: [{ role: 'user', content }],
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: mode === 'deed' ? DEED_SCHEMA : SCHEMA } },
+      output_config: { effort: 'medium', format: { type: 'json_schema', schema: mode === 'deed' ? DEED_SCHEMA : SCHEMA } },
       // On a safety decline, let the API retry on a suitable fallback model inside the same call.
       ...FALLBACK,
     } as unknown as Anthropic.Beta.MessageCreateParamsNonStreaming)

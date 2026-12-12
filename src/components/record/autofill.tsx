@@ -3,7 +3,7 @@ import { AlertCircle, Check, CheckCircle2, FileText, FileUp, Plus, RotateCcw, Sc
 import { callFunction } from '../../lib/supabase'
 import type { Lookups } from '../../lib/api'
 import { cn } from '../../lib/format'
-import type { Execution, Owner, Witness } from '../../lib/types'
+import { FEE_AMOUNTS, type Fees, type Execution, type Owner, type Witness } from '../../lib/types'
 import { Button, Collapse, DropZone, Portal, ProgressBar } from '../ui'
 
 /* ───────────────────────── reading ───────────────────────── */
@@ -148,8 +148,14 @@ export async function readDeed(file: File, L: Lookups): Promise<Partial<Executio
   const num = (v: unknown) => (typeof v === 'number' && v > 0 ? v : null)
   const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
   const put = <K extends keyof Execution>(k: K, v: unknown) => { if (v != null) out[k] = v as Execution[K] }
-  put('stamp_duty', num(f.stamp_duty))
-  put('registration_fee', num((Number(f.registration_fee) || 0) + (Number(f.other_charges) || 0)) )
+  const fees: Fees = {}
+  for (const [k] of FEE_AMOUNTS) { const v = num(f[k]); if (v != null) fees[k] = v }
+  if (num(f.total)) fees.total = num(f.total)
+  for (const k of ['receipt_no', 'receipt_date', 'grn_no'] as const) { const v = str(f[k]); if (v) fees[k] = v }
+  if (Object.keys(fees).length) out.fees = fees
+  // keep the summary columns used by reports in step
+  put('stamp_duty', num((Number(fees.stamp_duty) || 0) + (Number(fees.surcharge) || 0)))
+  put('registration_fee', num(fees.registration_fee))
   for (const k of ['document_no', 'book_no', 'volume_no', 'page_from', 'page_to', 'registration_date'] as const) put(k, str(f[k]))
   const sro = fuzzy(L.kind('sro'), f.sro_name)
   if (sro) put('sro_id', sro)
@@ -269,7 +275,7 @@ export function UploadStart({ onFiles, onManual }: { onFiles: (f: File[]) => voi
 const NEW_LABEL: Record<NewItem['kind'], string> = { bank: 'Bank', branch: 'Branch', sro: 'SRO office', deed_type: 'Deed type', property_type: 'Property type' }
 
 export function AutofillBanner({ filled, conflicts, newItems = [], notes, files, L, canAdd, onUse, onUseAll, onAdd, onDismiss, onMore }: {
-  filled: number; conflicts: Conflict[]; newItems?: NewItem[]; notes?: string | null; files: number; L: Lookups; canAdd: boolean
+  filled: number; conflicts: Conflict[]; newItems?: NewItem[]; notes?: string | null; files: number; L: Lookups; canAdd: (n: NewItem) => boolean
   onUse: (c: Conflict) => void; onUseAll: () => void; onAdd: (n: NewItem) => Promise<void>; onDismiss: () => void; onMore: () => void
 }) {
   const [busy, setBusy] = useState<string | null>(null)
@@ -298,18 +304,18 @@ export function AutofillBanner({ filled, conflicts, newItems = [], notes, files,
       {newItems.length > 0 && (
         <div className="border-t border-amber-200 bg-amber-50/60">
           <div className="px-4 pt-2.5 text-[13px] font-medium text-amber-900">
-            Found in the documents but not in your lists yet{canAdd ? ' — add them in one click' : ' — ask your admin to add them'}
+            Found in the documents but not in your lists yet{newItems.some(canAdd) ? ' — add them in one click' : ' — ask your admin to add them'}
           </div>
           {newItems.map((n) => (
             <div key={n.kind} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-sm sm:flex-nowrap">
               <span className="w-36 shrink-0 text-ink-500">{NEW_LABEL[n.kind]}</span>
               <span className="min-w-0 flex-1 truncate font-medium text-ink-900">{n.value}</span>
-              {canAdd && (
+              {canAdd(n) ? (
                 <Button size="sm" variant="soft" loading={busy === n.kind} disabled={waitsForBank(n) || !!busy} onClick={() => add(n)}
                   title={waitsForBank(n) ? 'Add the bank first' : undefined}>
                   <Plus size={14} /> Add {NEW_LABEL[n.kind].toLowerCase()}
                 </Button>
-              )}
+              ) : <span className="text-xs text-ink-500">Admin adds this</span>}
             </div>
           ))}
           <div className="pb-1.5" />

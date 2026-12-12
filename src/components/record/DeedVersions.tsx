@@ -48,7 +48,7 @@ export default function DeedVersions({ executionId, L, onRead }: { executionId?:
   async function remove(id: string) {
     const d = versions.find((v) => v.id === id)
     if (!d) return
-    const ok = await ask({ title: `Delete deed v${d.version}?`, message: <><b>{d.file_name}</b> will be deleted permanently. This cannot be undone.</>, confirmLabel: 'Delete permanently', tone: 'danger' })
+    const ok = await ask({ title: `Delete deed v${d.version}?`, message: <><b>{d.file_name}</b> moves to the Trash. You can restore it from Admin → Trash until the trash is emptied.</>, confirmLabel: 'Move to Trash', tone: 'danger' })
     if (!ok) return
     try { await deleteDeed(d); qc.invalidateQueries({ queryKey: ['deeds', executionId] }); qc.invalidateQueries({ queryKey: ['deed-flags'] }) }
     catch (e) { toast.error(errMsg(e)) }

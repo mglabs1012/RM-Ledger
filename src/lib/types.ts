@@ -104,6 +104,7 @@ export interface Execution {
   bank_ack_received: boolean
   remarks: string | null
   custom: Record<string, string>
+  fees: Fees
   import_id: string | null
   acting_as: string | null
   created_at: string
@@ -111,6 +112,19 @@ export interface Execution {
   updated_by: string | null
   deleted_at: string | null
 }
+
+/** Government fee receipt of the registered deed (Rajasthan e-Panjiyan receipt lines). */
+export interface Fees {
+  stamp_duty?: number | null; surcharge?: number | null; registration_fee?: number | null
+  scanning_fee?: number | null; copying_fee?: number | null; other_fee?: number | null; total?: number | null
+  receipt_no?: string | null; receipt_date?: string | null; grn_no?: string | null
+}
+export const FEE_AMOUNTS = [
+  ['stamp_duty', 'Stamp duty (मुद्रांक कर)'], ['surcharge', 'Surcharge on stamp duty'], ['registration_fee', 'Registration fee (पंजीयन शुल्क)'],
+  ['scanning_fee', 'Scanning fee'], ['copying_fee', 'Copying / folio fee'], ['other_fee', 'Other charges'],
+] as const
+export const feeSum = (f?: Fees | null) => FEE_AMOUNTS.reduce((s, [k]) => s + Number(f?.[k] || 0), 0)
+export const feeTotal = (f?: Fees | null) => Number(f?.total || 0) || feeSum(f)
 
 export interface ExecEvent {
   id: number

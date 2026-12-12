@@ -134,12 +134,10 @@ export default function Ledger() {
       />
 
       {/* quick-filter tiles */}
-      <div className={cn('grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3', shownQuicks.length === 6 ? 'xl:grid-cols-6' : 'xl:grid-cols-5')}>
-        {shownQuicks.map((x, i) => (
-          <div key={x.k} className="animate-fade-up" style={{ animationDelay: `${i * 40}ms` }}>
-            <StatCard label={x.label} value={isLoading ? '–' : count((e) => matchesQuick(e, x.k))} icon={x.icon} tone={x.tone}
-              active={quick === x.k} onClick={() => setQuick(quick === x.k ? '' : x.k)} />
-          </div>
+      <div className="card grid grid-cols-2 gap-0.5 p-1.5 sm:flex sm:overflow-x-auto">
+        {shownQuicks.map((x) => (
+          <StatCard key={x.k} label={x.label} value={isLoading ? '–' : count((e) => matchesQuick(e, x.k))} icon={x.icon} tone={x.tone}
+            active={quick === x.k} onClick={() => setQuick(quick === x.k ? '' : x.k)} />
         ))}
       </div>
 
