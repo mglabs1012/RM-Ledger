@@ -5,8 +5,8 @@ import { useBilling, useExecutions, useLookups } from '../lib/api'
 import { cn, DEFAULT_MIS, fmtMoney, today } from '../lib/format'
 import { downloadXlsx, toRows } from '../lib/excel'
 import { misPdf, tablePdf } from '../lib/pdf'
-import { STATUSES, type Execution } from '../lib/types'
-import { Button, Empty, PageHeader, Select, Spinner, statusDot, Tabs, toOpts } from '../components/ui'
+import { POST_EXECUTION, STATUSES, type Execution } from '../lib/types'
+import { Button, DatePicker, Empty, PageHeader, Select, Spinner, statusDot, Tabs, toOpts } from '../components/ui'
 
 type Tab = 'mis' | 'tat' | 'employees' | 'billing' | 'issues'
 
@@ -46,8 +46,8 @@ export default function Reports() {
           <Select value={bank} onChange={(v) => { setBank(v); setBranch('') }} emptyLabel="All banks" options={toOpts(L.banks, (b) => b.id, (b) => b.name, (b) => b.short_code)} /></div>
         <div><span className="label">Branch</span>
           <Select value={branch} onChange={setBranch} disabled={!bank} emptyLabel="All branches" options={toOpts(L.branches.filter((b) => b.bank_id === bank), (b) => b.id, (b) => b.name, (b) => b.city ?? undefined)} /></div>
-        <label><span className="label">From</span><input type="date" className="input h-10" value={from} onChange={(e) => setFrom(e.target.value)} /></label>
-        <label><span className="label">To</span><input type="date" className="input h-10" value={to} onChange={(e) => setTo(e.target.value)} /></label>
+        <div><span className="label">From</span><DatePicker value={from} onChange={(v) => setFrom(v ?? '')} placeholder="Any" /></div>
+        <div><span className="label">To</span><DatePicker value={to} onChange={(v) => setTo(v ?? '')} placeholder="Any" /></div>
       </div>
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       <div key={tab} className="animate-fade-up">
@@ -73,7 +73,7 @@ export default function Reports() {
             {STATUSES.map((s, i) => (
               <div key={s.key} className="card p-3.5 animate-fade-up" style={{ animationDelay: `${i * 35}ms` }}>
                 <div className="flex items-center gap-1.5 text-xs font-semibold text-ink-500"><span className={cn('size-2 rounded-full', statusDot(s.key))} />{s.label}</div>
-                <div className="mt-1.5 text-2xl font-bold tabular-nums text-ink-900">{list.filter((e) => e.status === s.key).length}</div>
+                <div className="mt-1.5 text-2xl font-semibold tabular-nums text-ink-900">{list.filter((e) => e.status === s.key).length}</div>
               </div>
             ))}
           </div>
@@ -101,18 +101,18 @@ export default function Reports() {
     const group = (keyOf: (e: Execution) => string, name: (k: string) => string) => {
       const m = new Map<string, Execution[]>()
       list.forEach((e) => { const k = keyOf(e); m.set(k, [...(m.get(k) ?? []), e]) })
-      return [...m.entries()].map(([k, es]) => [name(k), es.length,
-        avg(es.map((e) => days(e.assigned_date, e.execution_date))),
-        avg(es.map((e) => days(e.execution_date, e.registration_date))),
-        avg(es.map((e) => days(e.registration_date ?? e.execution_date, e.delivered_to_bank_date))),
-        avg(es.map((e) => days(e.assigned_date, e.delivered_to_bank_date)))])
+      return [...m.entries()].map(([k, es]) => {
+        const d = es.map((e) => days(e.assigned_date, e.execution_date)).filter((x): x is number => x != null && x >= 0)
+        const done = es.filter((e) => POST_EXECUTION.includes(e.status)).length
+        return [name(k), es.length, done, es.length - done, avg(d), d.length ? Math.min(...d) : '—', d.length ? Math.max(...d) : '—']
+      })
     }
-    const head = ['', 'Records', 'Received → Executed', 'Executed → Registered', 'Registered → Delivered', 'Total (Received → Delivered)']
+    const head = ['', 'Records', 'Executed', 'Pending', 'Avg days: received → executed', 'Fastest', 'Slowest']
     const byBank = group((e) => e.bank_id ?? '', (k) => L.bankById[k]?.short_code ?? '—')
     const byEmp = group((e) => e.assigned_to ?? '', (k) => L.profileById[k]?.full_name ?? '—')
     return (
       <div className="space-y-4">
-        <p className="text-xs text-ink-500">Average days per stage.</p>
+        <p className="text-xs text-ink-500">Days from work received to the deed being executed.</p>
         <Table title="By bank" head={['Bank', ...head.slice(1)]} rows={byBank} pdf={() => tablePdf(`TAT by bank ${period}`, ['Bank', ...head.slice(1)], byBank, L)} />
         <Table title="By employee" head={['Employee', ...head.slice(1)]} rows={byEmp} pdf={() => tablePdf(`TAT by employee ${period}`, ['Employee', ...head.slice(1)], byEmp, L)} />
       </div>
@@ -146,7 +146,7 @@ export default function Reports() {
       <div className="space-y-4">
         <Table title="Outstanding by bank" head={head} rows={rows} pdf={() => tablePdf(`Billing ${period}`, head, rows, L)} />
         <div className="flex items-center justify-between">
-          <h3 className="text-[15px] font-bold">Not yet billed ({unbilled.length})</h3>
+          <h3 className="text-[15px] font-semibold">Not yet billed ({unbilled.length})</h3>
           <Button size="sm" onClick={() => downloadXlsx(`Not-billed-${today()}.xlsx`, [{ name: 'Not billed', rows: toRows(unbilled, ['ref_no', 'bank', 'branch', 'loan_account_no', 'borrower_name', 'execution_date', 'document_no', 'status'], L) }])}><Download size={13} /> Excel</Button>
         </div>
         <p className="text-xs text-ink-400">Tip: in the Ledger use the “Not billed” quick filter, then open each record's Billing section.</p>
@@ -178,7 +178,7 @@ function Table({ title, head, rows, pdf }: { title: string; head: string[]; rows
   return (
     <div className="card overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-ink-100 px-4 py-3">
-        <h3 className="text-[15px] font-bold">{title}</h3>
+        <h3 className="text-[15px] font-semibold">{title}</h3>
         <div className="flex gap-2">
           <Button size="sm" onClick={() => downloadXlsx(`${title.replace(/\W+/g, '-')}-${today()}.xlsx`, [{ name: title, rows: rows.map((r) => Object.fromEntries(head.map((h, i) => [h || 'Name', r[i]]))) }])}><Download size={13} /> Excel</Button>
           {pdf && <Button size="sm" onClick={pdf}><FileText size={13} /> PDF</Button>}

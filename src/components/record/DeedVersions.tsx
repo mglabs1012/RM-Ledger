@@ -1,21 +1,20 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Eye, FileText, Sparkles, Trash2 } from 'lucide-react'
+import { Eye, FileText, Trash2 } from 'lucide-react'
 import { deleteDeed, openDeed, uploadDeed, useDeeds, type Lookups } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
-import { supabase } from '../../lib/supabase'
 import { cn, fmtDateTime } from '../../lib/format'
-import { ask, Button, DropZone, errMsg, Select } from '../ui'
+import { ask, Badge, Button, DropZone, errMsg, Select } from '../ui'
 
-export default function DeedVersions({ executionId, L, onAutofill }: { executionId?: string; L: Lookups; onAutofill: (f: File) => void }) {
+export default function DeedVersions({ executionId, L }: { executionId?: string; L: Lookups }) {
   const { role, viewAs } = useAuth()
   const qc = useQueryClient()
   const { data: versions = [] } = useDeeds(executionId)
   const reasons = L.kind('version_reason')
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
-  const defaultReason = versions.length ? (reasons.find((r) => r.label.startsWith('Corrected'))?.label ?? '') : (reasons[0]?.label ?? 'First upload')
+  const defaultReason = versions.length ? (reasons.find((r) => r.label.startsWith('Corrected'))?.label ?? reasons[0]?.label ?? 'Corrected copy') : (reasons[0]?.label ?? 'First upload')
 
   async function upload(f: File | undefined) {
     if (!f || !executionId) return
@@ -23,7 +22,8 @@ export default function DeedVersions({ executionId, L, onAutofill }: { execution
     setBusy(true)
     try {
       await uploadDeed(executionId, f, reason || defaultReason, viewAs?.id ?? null)
-      toast.success('Final deed uploaded', { action: { label: 'Auto-fill registration details', onClick: () => onAutofill(f) } })
+      toast.success('Final deed uploaded')
+      setReason('')
       qc.invalidateQueries({ queryKey: ['deeds', executionId] })
       qc.invalidateQueries({ queryKey: ['deed-flags'] })
     } catch (e) { toast.error(errMsg(e)) }
@@ -39,30 +39,29 @@ export default function DeedVersions({ executionId, L, onAutofill }: { execution
     catch (e) { toast.error(errMsg(e)) }
   }
 
-  if (!executionId) return <p className="text-sm text-ink-400">Save the record first, then upload the final deed PDF.</p>
+  if (!executionId) return <p className="text-sm text-ink-500">Save the record first, then upload the executed deed PDF.</p>
 
   return (
     <div className="space-y-4">
       {versions.length > 0 && (
-        <ul className="space-y-2">
+        <ul className="overflow-hidden rounded-xl border border-ink-200">
           {versions.map((v) => (
-            <li key={v.id} className={cn('flex flex-wrap items-center gap-3 rounded-2xl border p-3 transition-colors sm:flex-nowrap',
-              v.is_current ? 'border-brand-200 bg-gradient-to-r from-pink-50/70 to-violet-50/70' : 'border-ink-100 bg-white')}>
-              <span className={cn('relative flex size-10 shrink-0 items-center justify-center rounded-xl', v.is_current ? 'bg-brand-gradient text-white shadow-glow' : 'bg-ink-100 text-ink-400')}>
+            <li key={v.id} className={cn('flex flex-wrap items-center gap-3 px-3 py-2.5 sm:flex-nowrap [&+&]:border-t [&+&]:border-ink-100', v.is_current ? 'bg-white' : 'bg-ink-50/60')}>
+              <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-lg', v.is_current ? 'bg-red-50 text-red-700' : 'bg-ink-100 text-ink-400')}>
                 <FileText size={18} />
-                <span className="absolute -bottom-1 -right-1 rounded-md bg-white px-1 text-[9px] font-extrabold text-ink-700 shadow-sm ring-1 ring-ink-200">v{v.version}</span>
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <span className="truncate text-sm font-semibold text-ink-800">{v.file_name}</span>
-                  {v.is_current && <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-700 ring-1 ring-inset ring-emerald-200">Current</span>}
+                  <span className="truncate text-sm font-medium text-ink-900">{v.file_name}</span>
+                  <Badge>v{v.version}</Badge>
+                  {v.is_current && <Badge tone="emerald">Current</Badge>}
                 </div>
-                <div className="truncate text-[11px] text-ink-400">{v.reason} · {L.profileById[v.uploaded_by ?? '']?.full_name} · {fmtDateTime(v.uploaded_at)} · {((v.size ?? 0) / 1048576).toFixed(1)} MB</div>
+                <div className="truncate text-xs text-ink-500">{v.reason} · {L.profileById[v.uploaded_by ?? '']?.full_name} · {fmtDateTime(v.uploaded_at)} · {((v.size ?? 0) / 1048576).toFixed(1)} MB</div>
               </div>
-              <div className="flex gap-1.5">
-                <Button size="sm" onClick={() => openDeed(v.path).catch((e) => toast.error(errMsg(e)))}><Eye size={14} /> View</Button>
+              <div className="flex gap-1">
+                <Button size="sm" variant="ghost" onClick={() => openDeed(v.path).catch((e) => toast.error(errMsg(e)))}><Eye size={15} /> View</Button>
                 {role === 'admin' && (!v.is_current || versions.length === 1) && (
-                  <Button size="icon-sm" variant="danger" onClick={() => remove(v.id)} title="Delete this version"><Trash2 size={14} /></Button>
+                  <Button size="icon-sm" variant="ghost" className="text-ink-400 hover:text-red-600" onClick={() => remove(v.id)} title="Delete this version"><Trash2 size={15} /></Button>
                 )}
               </div>
             </li>
@@ -70,25 +69,17 @@ export default function DeedVersions({ executionId, L, onAutofill }: { execution
         </ul>
       )}
 
-      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_240px]">
+      <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_220px]">
         <DropZone accept="application/pdf" onFiles={(f) => upload(f[0])} disabled={busy} compact
-          title={busy ? 'Uploading…' : versions.length ? `Drop the corrected PDF to add v${versions[0].version + 1}` : 'Drop the final deed PDF here'}
+          title={busy ? 'Uploading…' : versions.length ? `Drop a corrected PDF to add v${versions[0].version + 1}` : 'Drop the executed deed PDF'}
           hint="PDF only, up to 15 MB. Older versions are kept." />
-        <div className="space-y-3">
+        {versions.length > 0 && (
           <div>
-            <span className="label">{versions.length ? 'Reason for the new version' : 'Upload reason'}</span>
+            <span className="label">Reason for the new version</span>
             <Select value={reason || defaultReason} onChange={setReason} options={reasons.map((r) => ({ value: r.label, label: r.label }))} />
+            <p className="mt-2 text-xs text-ink-500">Only the admin can delete old versions.</p>
           </div>
-          {versions.length > 0 && L.settings?.autofill_enabled && (
-            <Button variant="soft" className="w-full justify-center" onClick={async () => {
-              try {
-                const { data } = await supabase.storage.from('final-deeds').download(versions[0].path)
-                if (data) onAutofill(new File([data], versions[0].file_name, { type: 'application/pdf' }))
-              } catch (e) { toast.error(errMsg(e)) }
-            }}><Sparkles size={15} /> Read registration details</Button>
-          )}
-          <p className="text-[11px] text-ink-400">Only the admin can delete old versions.</p>
-        </div>
+        )}
       </div>
     </div>
   )

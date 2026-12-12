@@ -17,13 +17,13 @@ createRoot(document.getElementById('root')!).render(
         <BrowserRouter>
           <App />
           <ConfirmHost />
-          <Toaster position="bottom-right" richColors closeButton gap={10} offset={20}
+          <Toaster position="bottom-left" gap={10} offset={20} mobileOffset={{ bottom: 92 }}
             toastOptions={{
               classNames: {
-                toast: '!rounded-2xl !border !border-white/70 !bg-white/90 !shadow-pop !backdrop-blur-xl !font-sans',
-                title: '!font-semibold !text-ink-900',
-                description: '!text-ink-500',
-                actionButton: '!rounded-lg !bg-brand-gradient !font-semibold',
+                toast: '!rounded-xl !border-0 !bg-ink-900 !text-white !shadow-lift !font-sans',
+                title: '!font-normal !text-white',
+                description: '!text-white/70',
+                actionButton: '!rounded-full !bg-transparent !text-brand-300 !font-medium',
               },
             }} />
         </BrowserRouter>

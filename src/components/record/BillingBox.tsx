@@ -5,7 +5,7 @@ import { Save } from 'lucide-react'
 import { saveBilling, useBilling } from '../../lib/api'
 import { fmtMoney } from '../../lib/format'
 import type { Billing } from '../../lib/types'
-import { Button, errMsg, Field, Switch } from '../ui'
+import { Button, DatePicker, errMsg, Field, Switch } from '../ui'
 
 const EXP = [['conveyance', 'Conveyance'], ['certified_copy', 'Certified copy'], ['misc', 'Misc']] as const
 
@@ -38,17 +38,17 @@ export default function BillingBox({ executionId, defaultFee }: { executionId: s
       </div>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Field label="Invoice no"><input className="input h-10" value={b.invoice_no ?? ''} onChange={(e) => set('invoice_no', e.target.value || null)} /></Field>
-        <Field label="Invoice date"><input type="date" className="input h-10" value={b.invoice_date ?? ''} onChange={(e) => set('invoice_date', e.target.value || null)} /></Field>
+        <Field label="Invoice date"><DatePicker value={b.invoice_date} onChange={(v) => set('invoice_date', v)} /></Field>
         <div className="flex items-end pb-1"><Switch checked={b.billed} onChange={(v) => set('billed', v)} label="Billed" /></div>
         <div className="flex items-end pb-1"><Switch checked={b.payment_received} onChange={(v) => set('payment_received', v)} label="Payment received" /></div>
         <Field label="Amount received (₹)">{num(b.amount_received, (n) => set('amount_received', n))}</Field>
-        <Field label="Payment date"><input type="date" className="input h-10" value={b.payment_date ?? ''} onChange={(e) => set('payment_date', e.target.value || null)} /></Field>
+        <Field label="Payment date"><DatePicker value={b.payment_date} onChange={(v) => set('payment_date', v)} /></Field>
         <Field label="Payment ref / UTR" className="sm:col-span-2"><input className="input h-10" value={b.payment_ref ?? ''} onChange={(e) => set('payment_ref', e.target.value || null)} /></Field>
       </div>
-      <div className="flex flex-col gap-3 rounded-2xl bg-gradient-to-r from-pink-50 to-violet-50 p-4 ring-1 ring-inset ring-brand-100 sm:flex-row sm:items-center">
+      <div className="flex flex-col gap-3 rounded-xl border border-ink-200 bg-ink-50 p-4 sm:flex-row sm:items-center">
         <div>
-          <div className="text-xs font-semibold text-ink-500">Total billable</div>
-          <div className="text-2xl font-extrabold tabular-nums text-brand-gradient">{fmtMoney(total) || '₹0'}</div>
+          <div className="text-xs text-ink-500">Total billable</div>
+          <div className="text-2xl font-semibold tabular-nums text-ink-900">{fmtMoney(total) || '₹0'}</div>
         </div>
         <Button variant="primary" className="sm:ml-auto" loading={busy} onClick={save}><Save size={15} /> Save billing</Button>
       </div>

@@ -99,7 +99,7 @@ function autoMap(headers: string[]): Record<string, Target | ''> {
   return m
 }
 
-const bankTypeOf = (raw: string, name: string): string => {
+export const bankTypeOf = (raw: string, name: string): string => {
   const s = `${raw} ${raw ? '' : name}`.toLowerCase()
   if (BANK_TYPES.some((t) => t.toLowerCase() === raw.toLowerCase())) return BANK_TYPES.find((t) => t.toLowerCase() === raw.toLowerCase())!
   if (/small finance|sfb/.test(s)) return 'SFB'
@@ -109,7 +109,7 @@ const bankTypeOf = (raw: string, name: string): string => {
   return raw ? 'Other' : 'Bank'
 }
 
-function makeShortCode(name: string, taken: Set<string>) {
+export function makeShortCode(name: string, taken: Set<string>) {
   const stop = new Set(['of', 'and', 'the', 'ltd', 'limited', 'pvt', 'private', 'co', 'company', '&'])
   const words = name.replace(/[^A-Za-z0-9 &]/g, ' ').split(/\s+/).filter((w) => w && !stop.has(w.toLowerCase()))
   let base = words.length > 1 ? words.map((w) => w[0]).join('') : (words[0] ?? 'BANK').slice(0, 5)
@@ -289,7 +289,7 @@ export default function BankImport({ open, onClose }: { open: boolean; onClose: 
             ].map((x) => (
               <div key={x.t} className="rounded-2xl border border-ink-100 bg-ink-50/60 p-4">
                 <x.icon size={18} className="text-brand-500" />
-                <div className="mt-2 text-sm font-bold text-ink-800">{x.t}</div>
+                <div className="mt-2 text-sm font-semibold text-ink-800">{x.t}</div>
                 <div className="mt-0.5 text-xs leading-relaxed text-ink-500">{x.d}</div>
               </div>
             ))}
@@ -303,9 +303,9 @@ export default function BankImport({ open, onClose }: { open: boolean; onClose: 
         <div className="space-y-5">
           {/* file bar */}
           <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-ink-100 bg-ink-50/60 p-3">
-            <span className="flex size-10 items-center justify-center rounded-xl bg-brand-gradient text-white shadow-glow"><FileSpreadsheet size={18} /></span>
+            <span className="flex size-10 items-center justify-center rounded-xl bg-brand-gradient text-white "><FileSpreadsheet size={18} /></span>
             <div className="min-w-0 flex-1">
-              <div className="truncate text-sm font-bold text-ink-900">{file?.name}</div>
+              <div className="truncate text-sm font-semibold text-ink-900">{file?.name}</div>
               <div className="text-xs text-ink-500">{sheet.rows.length} rows · {sheet.headers.length} columns</div>
             </div>
             <Button size="sm" variant="ghost" onClick={reset}><RefreshCw size={14} /> Choose another file</Button>
@@ -331,7 +331,7 @@ export default function BankImport({ open, onClose }: { open: boolean; onClose: 
           {/* column matching */}
           <div className="rounded-2xl border border-ink-100">
             <button onClick={() => setShowMap(!showMap)} className="flex w-full items-center justify-between px-4 py-3 text-left">
-              <span className="text-sm font-bold text-ink-800">Column matching</span>
+              <span className="text-sm font-semibold text-ink-800">Column matching</span>
               <span className="text-xs font-semibold text-brand-600">{showMap ? 'Hide' : 'Show'}</span>
             </button>
             <Collapse open={showMap}>
@@ -339,7 +339,7 @@ export default function BankImport({ open, onClose }: { open: boolean; onClose: 
                 {sheet.headers.map((h) => (
                   <div key={h} className="min-w-0">
                     <div className="mb-1 flex items-baseline gap-2">
-                      <span className="truncate text-xs font-bold text-ink-700" title={h}>{h}</span>
+                      <span className="truncate text-xs font-semibold text-ink-700" title={h}>{h}</span>
                       <span className="truncate text-[11px] text-ink-400">e.g. {str(sheet.rows.find((r) => str(r[h]))?.[h]).slice(0, 40) || '—'}</span>
                     </div>
                     <Select size="sm" value={map[h] ?? ''} emptyLabel="Ignore this column" options={FIELD_OPTS}
@@ -372,7 +372,7 @@ export default function BankImport({ open, onClose }: { open: boolean; onClose: 
                 </tr></thead>
                 <tbody>
                   {plan.rows.slice(0, 300).map((r) => (
-                    <tr key={r.n} className={cn(r.problem && 'bg-rose-50/60', r.branchState === 'dup' && 'bg-amber-50/60')}>
+                    <tr key={r.n} className={cn(r.problem && 'bg-red-50/60', r.branchState === 'dup' && 'bg-amber-50/60')}>
                       <td className="td text-ink-400">{r.n}</td>
                       <td className="td whitespace-nowrap font-semibold">{r.bankLabel || '—'}{r.bankIsNew && <Badge tone="brand" className="ml-1.5">new</Badge>}</td>
                       <td className="td">{r.branch?.name ?? <span className="text-ink-300">—</span>}</td>
@@ -406,8 +406,8 @@ export default function BankImport({ open, onClose }: { open: boolean; onClose: 
 
 function Tile({ n, label, tone }: { n: number; label: string; tone: 'brand' | 'ink' | 'rose' }) {
   return (
-    <div className={cn('rounded-2xl border p-3', tone === 'brand' ? 'border-brand-200 bg-gradient-to-br from-pink-50 to-violet-50' : tone === 'rose' ? 'border-rose-200 bg-rose-50' : 'border-ink-100 bg-white')}>
-      <div className={cn('text-2xl font-extrabold tabular-nums', tone === 'brand' ? 'text-brand-gradient' : tone === 'rose' ? 'text-rose-600' : 'text-ink-700')}>{n}</div>
+    <div className={cn('rounded-2xl border p-3', tone === 'brand' ? 'border-brand-200 bg-brand-50' : tone === 'rose' ? 'border-red-200 bg-red-50' : 'border-ink-100 bg-white')}>
+      <div className={cn('text-2xl font-semibold tabular-nums', tone === 'brand' ? 'text-brand-gradient' : tone === 'rose' ? 'text-red-600' : 'text-ink-700')}>{n}</div>
       <div className="text-[11px] font-semibold text-ink-500">{label}</div>
     </div>
   )

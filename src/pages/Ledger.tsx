@@ -8,12 +8,12 @@ import {
 import { useAuth } from '../lib/auth'
 import { useAllDeedFlags, useBilling, useBulkUpdate, useExecutions, useLookups } from '../lib/api'
 import { cn, daysSince, DEFAULT_MIS, fmtDate, fmtDateTime, ownerNames, today } from '../lib/format'
-import { STATUSES, type Execution, type Status } from '../lib/types'
+import { POST_EXECUTION, STATUSES, type Execution, type Status } from '../lib/types'
 import {
-  Avatar, Badge, Button, Chip, Collapse, Empty, errMsg, Kbd, PageHeader, Portal, Select, Skeleton, StatCard, StatusBadge, Tabs, toOpts,
+  Avatar, Badge, Button, Chip, Collapse, DatePicker, Empty, errMsg, Kbd, PageHeader, Portal, Select, Skeleton, StatCard, StatusBadge, Tabs, toOpts,
 } from '../components/ui'
 
-type Quick = '' | 'today' | 'tomorrow' | 'overdue' | 'issues' | 'cc_pending' | 'not_billed'
+type Quick = '' | 'today' | 'tomorrow' | 'overdue' | 'issues' | 'deed_pending' | 'not_billed'
 const NO_FILTERS = { from: '', to: '', branch: '', sro: '', emp: '', issue: '', deed: '' }
 
 export default function Ledger() {
@@ -55,7 +55,7 @@ export default function Ledger() {
       case 'tomorrow': return e.execution_date === tomorrow
       case 'overdue': return !['completed', 'delivered', 'cancelled'].includes(e.status) && (daysSince(e.updated_at) ?? 0) > overdueDays
       case 'issues': return e.issue_open
-      case 'cc_pending': return ['completed', 'executed'].includes(e.status) && e.certified_copy_status !== 'received'
+      case 'deed_pending': return POST_EXECUTION.includes(e.status) && !deedFlags?.has(e.id)
       case 'not_billed': return ['completed', 'delivered', 'executed'].includes(e.status) && !billing?.[e.id]?.billed
       default: return true
     }
@@ -74,14 +74,14 @@ export default function Ledger() {
       if (f.issue && !(e.issue_open && e.issue_ids.includes(f.issue))) return false
       if (f.deed && e.deed_type_id !== f.deed) return false
       if (s) {
-        const hay = [e.ref_no, e.bank_case_no, e.loan_account_no, e.application_no, e.borrower_name, ownerNames(e), e.document_no,
+        const hay = [e.ref_no, e.bank_case_no, e.loan_account_no, e.application_no, e.borrower_name, ownerNames(e),
           ...(e.owners ?? []).map((o) => o.mobile), e.plot_khasra_no, e.token_no].join(' ').toLowerCase()
         if (!hay.includes(s)) return false
       }
       return true
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [all, q, quick, f, billing, overdueDays])
+  }, [all, q, quick, f, billing, overdueDays, deedFlags])
 
   const byBank = base.filter((e) => !bank || e.bank_id === bank)
   const list = byBank.filter((e) => !status || e.status === status)
@@ -94,7 +94,7 @@ export default function Ledger() {
     { k: 'tomorrow', label: 'Tomorrow', icon: CalendarDays, tone: 'violet' },
     { k: 'overdue', label: `Idle > ${overdueDays} days`, icon: Timer, tone: 'amber' },
     { k: 'issues', label: 'Open issues', icon: AlertTriangle, tone: 'rose' },
-    { k: 'cc_pending', label: 'Certified copy due', icon: FileClock, tone: 'sky' },
+    { k: 'deed_pending', label: 'Deed not uploaded', icon: FileClock, tone: 'sky' },
     { k: 'not_billed', label: 'Not billed', icon: IndianRupee, tone: 'emerald', admin: true },
   ]
   const shownQuicks = quicks.filter((x) => !x.admin || isAdmin)
@@ -125,8 +125,8 @@ export default function Ledger() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title={<>Ledger <span className="text-brand-gradient">·</span> <span className="font-semibold text-ink-400">{all.length}</span></>}
-        subtitle={<span className="inline-flex items-center gap-2"><span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-400 opacity-60" /><span className="relative inline-flex size-2 rounded-full bg-emerald-500" /></span>Live across {banksWithWork.length} banks and NBFCs</span>}
+        title={<>Ledger <span className="ml-1 align-middle text-base font-normal text-ink-500">{all.length} records</span></>}
+        subtitle={<span className="inline-flex items-center gap-2"><span className="relative flex size-2"><span className="relative inline-flex size-2 rounded-full bg-emerald-500" /></span>Live across {banksWithWork.length} banks and NBFCs</span>}
         actions={<>
           {isAdmin && <Button onClick={() => nav('/admin?tab=import')}><Upload size={15} /> Import</Button>}
           <Button onClick={() => exportList(list)}><Download size={15} /> Export</Button>
@@ -155,7 +155,7 @@ export default function Ledger() {
           <div className="flex flex-col gap-2.5 lg:flex-row lg:items-center">
             <div className="relative lg:w-96">
               <Search size={16} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-ink-400" />
-              <input ref={searchRef} className="input h-10 pl-10 pr-16" placeholder="Search ref, LAN, owner, doc no, mobile…" value={q} onChange={(e) => setQ(e.target.value)} />
+              <input ref={searchRef} className="input h-10 rounded-full pl-10 pr-16" placeholder="Search ref, LAN, owner, mobile…" value={q} onChange={(e) => setQ(e.target.value)} />
               <span className="absolute right-2.5 top-1/2 -translate-y-1/2">{q ? <button onClick={() => setQ('')} className="rounded-md p-1 text-ink-400 hover:bg-ink-100"><X size={14} /></button> : <Kbd>/</Kbd>}</span>
             </div>
             <div className="no-scrollbar -mx-3 flex items-center gap-1.5 overflow-x-auto px-3 lg:mx-0 lg:flex-1 lg:px-0">
@@ -172,10 +172,10 @@ export default function Ledger() {
           </div>
 
           <Collapse open={showFilters}>
-            <div className="rounded-2xl border border-ink-100 bg-ink-50/60 p-3 sm:p-4">
+            <div className="rounded-2xl bg-ink-50 p-3 sm:p-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
-                <label><span className="label">From</span><input type="date" className="input h-10" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} /></label>
-                <label><span className="label">To</span><input type="date" className="input h-10" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} /></label>
+                <div><span className="label">From</span><DatePicker value={f.from} onChange={(v) => setF({ ...f, from: v ?? '' })} placeholder="Any" /></div>
+                <div><span className="label">To</span><DatePicker value={f.to} onChange={(v) => setF({ ...f, to: v ?? '' })} placeholder="Any" /></div>
                 <FilterSel label="Branch" value={f.branch} onChange={(v) => setF({ ...f, branch: v })} options={branchOpts} />
                 <FilterSel label="SRO" value={f.sro} onChange={(v) => setF({ ...f, sro: v })} options={toOpts(L.kind('sro'), (m) => m.id, (m) => m.label)} />
                 {isAdmin && <FilterSel label="Employee" value={f.emp} onChange={(v) => setF({ ...f, emp: v })} options={toOpts(L.profiles, (p) => p.id, (p) => p.full_name)} />}
@@ -238,8 +238,8 @@ export default function Ledger() {
       {/* floating bulk bar */}
       <Portal><div className={cn('fixed inset-x-3 bottom-24 z-30 mx-auto max-w-3xl transition-all duration-500 ease-fluid md:bottom-6',
         sel.size ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-8 opacity-0')}>
-        <div className="glass-dark flex flex-wrap items-center gap-2 rounded-2xl p-2 pl-4 text-sm text-white shadow-pop">
-          <span className="flex items-center gap-2 font-semibold"><span className="flex size-6 items-center justify-center rounded-lg bg-brand-gradient text-xs">{sel.size}</span> selected</span>
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-ink-900 p-2 pl-4 text-sm text-white shadow-lift">
+          <span className="flex items-center gap-2 font-semibold"><span className="flex size-6 items-center justify-center rounded-full bg-white text-xs text-ink-900">{sel.size}</span> selected</span>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             {isAdmin && (
               <Select size="sm" value="" placeholder="Assign to…" dark className="w-40"
@@ -275,19 +275,19 @@ export default function Ledger() {
         className={cn('row-hover group cursor-pointer', m.recent && 'flash', m.checked && 'bg-brand-50/60')}>
         <td className="td w-10 pl-4 pr-0" onClick={(ev) => ev.stopPropagation()}><input type="checkbox" aria-label={`Select ${e.ref_no}`} checked={m.checked} onChange={() => toggle(e.id)} /></td>
         <td className="td whitespace-nowrap">
-          <Link to={`/e/${e.id}`} className="font-bold text-ink-900 transition-colors group-hover:text-brand-600">{e.ref_no}</Link>
-          {m.urgent && <Badge tone="rose" className="ml-1.5 uppercase">{e.priority}</Badge>}
+          <Link to={`/e/${e.id}`} className="font-medium text-ink-900 transition-colors group-hover:text-brand-700">{e.ref_no}</Link>
+          {m.urgent && <Badge tone={e.priority === 'urgent' ? 'rose' : 'amber'} className="ml-1.5 capitalize">{e.priority}</Badge>}
           <div className="text-xs text-ink-400">{e.loan_account_no || e.bank_case_no}</div>
         </td>
         <td className="td">
           <div className="flex items-center gap-2.5">
             <BankMark code={m.b?.short_code} />
-            <div className="min-w-0"><div className="font-semibold text-ink-800">{m.b?.short_code ?? '—'}</div><div className="truncate text-xs text-ink-400">{L.branchById[e.branch_id ?? '']?.name}</div></div>
+            <div className="min-w-0"><div className="font-medium text-ink-900">{m.b?.short_code ?? '—'}</div><div className="truncate text-xs text-ink-400">{L.branchById[e.branch_id ?? '']?.name}</div></div>
           </div>
         </td>
         <td className="td max-w-56"><div className="truncate font-medium text-ink-800">{e.borrower_name}</div><div className="truncate text-xs text-ink-400">{ownerNames(e)}</div></td>
         <td className="td max-w-40 text-xs text-ink-600"><span className="line-clamp-2">{L.masterById[e.sro_id ?? '']?.label}</span></td>
-        <td className="td whitespace-nowrap"><span className="font-medium text-ink-700">{fmtDate(e.execution_date)}</span>{e.document_no && <div className="text-xs text-ink-400">Doc {e.document_no}</div>}</td>
+        <td className="td whitespace-nowrap"><span className="font-medium text-ink-700">{fmtDate(e.execution_date)}</span></td>
         <td className="td">
           <div className="flex flex-wrap items-center gap-1.5">
             <StatusBadge status={e.status} />
@@ -306,13 +306,13 @@ export default function Ledger() {
     const m = rowMeta(e)
     return (
       <div key={e.id + e.updated_at} onClick={() => nav(`/e/${e.id}`)}
-        className={cn('card-flat press relative cursor-pointer p-3.5 shadow-soft', m.recent && 'flash', m.checked && 'border-brand-300 bg-brand-50/50')}>
+        className={cn('card-flat press relative cursor-pointer p-3.5', m.recent && 'flash', m.checked && 'border-brand-300 bg-brand-50/50')}>
         <div className="flex items-start gap-3">
           <span onClick={(ev) => ev.stopPropagation()} className="pt-0.5"><input type="checkbox" aria-label={`Select ${e.ref_no}`} checked={m.checked} onChange={() => toggle(e.id)} /></span>
           <div className="min-w-0 flex-1">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
-                <div className="flex items-center gap-1.5"><span className="font-bold text-ink-900">{e.ref_no}</span>{m.urgent && <Badge tone="rose" className="uppercase">{e.priority}</Badge>}</div>
+                <div className="flex items-center gap-1.5"><span className="font-semibold text-ink-900">{e.ref_no}</span>{m.urgent && <Badge tone={e.priority === 'urgent' ? 'rose' : 'amber'} className="capitalize">{e.priority}</Badge>}</div>
                 <div className="truncate text-[13px] font-medium text-ink-700">{e.borrower_name || ownerNames(e)}</div>
               </div>
               <StatusBadge status={e.status} size="sm" />
@@ -339,7 +339,7 @@ export default function Ledger() {
 
 function BankMark({ code }: { code?: string }) {
   return (
-    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-pink-50 to-violet-100 text-[10px] font-extrabold tracking-tight text-brand-700 ring-1 ring-inset ring-brand-200/60">
+    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-brand-50 text-[10px] font-semibold tracking-tight text-brand-700">
       {(code ?? '?').slice(0, 4)}
     </span>
   )

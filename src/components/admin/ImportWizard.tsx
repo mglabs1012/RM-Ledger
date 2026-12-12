@@ -135,7 +135,7 @@ export default function ImportWizard() {
             <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {sheet.headers.map((h) => (
                 <div key={h} className="min-w-0">
-                  <span className="mb-1 block truncate text-xs font-bold text-ink-700" title={h}>{h}</span>
+                  <span className="mb-1 block truncate text-xs font-semibold text-ink-700" title={h}>{h}</span>
                   <Select size="sm" value={map[h] ?? ''} onChange={(v) => setMap({ ...map, [h]: v })} emptyLabel="Ignore this column"
                     options={IMPORT_FIELDS.map((f) => ({ value: f, label: labelOf(f) }))} />
                 </div>
@@ -162,7 +162,7 @@ export default function ImportWizard() {
                 <thead><tr><th className="th">Row</th><th className="th">Loan A/c</th><th className="th">Borrower / Owner</th><th className="th">Branch</th><th className="th">SRO</th><th className="th">Check</th></tr></thead>
                 <tbody>
                   {rows.slice(0, 300).map((r) => (
-                    <tr key={r.n} className={r.errors.length ? 'bg-rose-50/60' : r.dup ? 'bg-amber-50/60' : ''}>
+                    <tr key={r.n} className={r.errors.length ? 'bg-red-50/60' : r.dup ? 'bg-amber-50/60' : ''}>
                       <td className="td text-ink-400">{r.n}</td><td className="td font-semibold">{r.data.loan_account_no}</td>
                       <td className="td">{r.data.borrower_name} <span className="text-ink-400">{r.data.owners?.map((o) => o.name).join(', ')}</span></td>
                       <td className="td">{L.branchById[r.data.branch_id ?? '']?.name}</td><td className="td">{L.masterById[r.data.sro_id ?? '']?.label}</td>
@@ -183,8 +183,8 @@ export default function ImportWizard() {
 function Step({ n, title }: { n: number; title: string }) {
   return (
     <div className="flex items-center gap-2.5">
-      <span className="flex size-7 items-center justify-center rounded-lg bg-brand-gradient text-xs font-bold text-white shadow-glow">{n}</span>
-      <span className="text-[15px] font-bold text-ink-900">{title}</span>
+      <span className="flex size-7 items-center justify-center rounded-lg bg-brand-gradient text-xs font-semibold text-white ">{n}</span>
+      <span className="text-[15px] font-semibold text-ink-900">{title}</span>
     </div>
   )
 }
@@ -199,13 +199,13 @@ function ImportHistory() {
   if (!list.length) return null
   return (
     <div className="card overflow-hidden">
-      <div className="border-b border-ink-100 px-4 py-3 text-[15px] font-bold">Recent imports</div>
+      <div className="border-b border-ink-100 px-4 py-3 text-[15px] font-semibold">Recent imports</div>
       <div className="overflow-x-auto">
         <table className="w-full text-xs"><tbody>
           {list.map((i) => (
             <tr key={i.id} className="row-hover">
               <td className="td whitespace-nowrap text-ink-500">{new Date(i.created_at).toLocaleString()}</td>
-              <td className="td font-bold">{L.bankById[i.bank_id]?.short_code}</td>
+              <td className="td font-semibold">{L.bankById[i.bank_id]?.short_code}</td>
               <td className="td">{i.file_name}</td>
               <td className="td whitespace-nowrap"><Badge tone="emerald">{i.rows_created} created</Badge> <Badge>{i.rows_skipped} skipped</Badge> <span className="text-ink-400">of {i.rows_total}</span></td>
             </tr>

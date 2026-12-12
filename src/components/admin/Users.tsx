@@ -64,11 +64,11 @@ export default function Users() {
 
       <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
         {L.profiles.map((p, i) => (
-          <div key={p.id} className={`card flex flex-col gap-4 p-4 transition-all duration-300 hover:shadow-pop animate-fade-up ${p.active ? '' : 'opacity-60'}`} style={{ animationDelay: `${i * 30}ms` }}>
+          <div key={p.id} className={`card flex flex-col gap-4 p-4 transition-all duration-300 hover:shadow-card animate-fade-up ${p.active ? '' : 'opacity-60'}`} style={{ animationDelay: `${i * 30}ms` }}>
             <div className="flex items-start gap-3">
               <Avatar name={p.full_name} size={44} />
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 truncate font-bold text-ink-900">{p.full_name}{p.id === me?.id && <Badge tone="brand">You</Badge>}</div>
+                <div className="flex items-center gap-1.5 truncate font-semibold text-ink-900">{p.full_name}{p.id === me?.id && <Badge tone="brand">You</Badge>}</div>
                 <div className="truncate text-xs text-ink-500">@{p.username}{p.phone ? ` · ${p.phone}` : ''}</div>
               </div>
               <Menu size="icon-sm" variant="ghost" title="Actions" button={<MoreHorizontal size={16} />} items={[
@@ -114,7 +114,7 @@ export default function Users() {
           <Button onClick={() => { navigator.clipboard.writeText(`RM Ledger\nUsername: ${shown?.username}\nPassword: ${shown?.password}\nLink: ${location.origin}`); toast.success('Copied') }}><Copy size={15} /> Copy</Button>
           <Button variant="primary" onClick={() => setShown(null)}>Done</Button>
         </>}>
-        <div className="space-y-2 rounded-2xl bg-gradient-to-br from-pink-50 to-violet-50 p-4 font-mono text-sm ring-1 ring-inset ring-brand-100">
+        <div className="space-y-2 rounded-2xl bg-brand-50 p-4 font-mono text-sm ring-1 ring-inset ring-brand-100">
           <div className="flex justify-between gap-3"><span className="text-ink-500">Username</span><b className="text-ink-900">{shown?.username}</b></div>
           <div className="flex justify-between gap-3"><span className="text-ink-500">Password</span><b className="text-ink-900">{shown?.password}</b></div>
         </div>

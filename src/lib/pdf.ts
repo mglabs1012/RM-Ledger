@@ -32,14 +32,9 @@ export function caseSummaryPdf(e: Execution, L: Lookups) {
     ['Area', [e.area, e.area_unit].filter(Boolean).join(' ')],
     ['SRO', fieldValue(e, 'sro', L)],
     ['Execution date', fmtDate(e.execution_date)],
-    ['Document no / Book / Volume / Pages', [e.document_no, e.book_no, e.volume_no, fieldValue(e, 'pages', L)].map((x) => x || '—').join(' / ')],
-    ['Registration date', fmtDate(e.registration_date)],
-    ['Stamp duty / Registration fee', `${fmtMoney(e.stamp_duty) || '—'} / ${fmtMoney(e.registration_fee) || '—'}`],
     ['Witness 1', [e.witness_1?.name, e.witness_1?.father_name, e.witness_1?.address].filter(Boolean).join(', ')],
     ['Witness 2', [e.witness_2?.name, e.witness_2?.father_name, e.witness_2?.address].filter(Boolean).join(', ')],
     ['Status', fieldValue(e, 'status', L)],
-    ['Certified copy', fieldValue(e, 'certified_copy_status', L)],
-    ['Delivered to bank', [fmtDate(e.delivered_to_bank_date), e.delivery_mode, e.courier_ref].filter(Boolean).join(' · ')],
     ['Employee', fieldValue(e, 'assigned_to', L)],
     ['Latest remark', e.remarks ?? ''],
   ]
@@ -61,7 +56,7 @@ export function coveringLetterPdf(e: Execution, L: Lookups) {
   const subj = `Sub: Submission of registered ${fieldValue(e, 'deed_type', L) || 'mortgage deed'} — ${e.borrower_name ?? ownerNames(e)} (Loan A/c ${e.loan_account_no || e.bank_case_no || '—'})`
   const subjLines = doc.splitTextToSize(subj, 180); doc.text(subjLines, 14, y); y += subjLines.length * 5 + 5
   doc.setFont('helvetica', 'normal')
-  const body = `Dear Sir/Madam,\n\nWith reference to the above, we are pleased to inform you that the ${fieldValue(e, 'deed_type', L) || 'mortgage deed'} in respect of the property of ${ownerNames(e) || e.borrower_name || '—'} has been executed and registered at ${fieldValue(e, 'sro', L) || 'the Sub-Registrar office'} on ${fmtDate(e.registration_date || e.execution_date) || '—'} vide Document No. ${e.document_no || '—'}, Book No. ${e.book_no || '—'}, Volume ${e.volume_no || '—'}, Pages ${fieldValue(e, 'pages', L) || '—'}.\n\nWe enclose herewith the registered document / certified copy for your records. Kindly acknowledge receipt.\n\nThanking you,`
+  const body = `Dear Sir/Madam,\n\nWith reference to the above, we are pleased to inform you that the ${fieldValue(e, 'deed_type', L) || 'mortgage deed'} in respect of the property of ${ownerNames(e) || e.borrower_name || '—'} has been duly executed and registered at ${fieldValue(e, 'sro', L) || 'the Sub-Registrar office'} on ${fmtDate(e.execution_date) || '—'}.\n\nWe enclose herewith the registered document / certified copy for your records. Kindly acknowledge receipt.\n\nThanking you,`
   const lines = doc.splitTextToSize(body, 180); doc.text(lines, 14, y); y += lines.length * 5 + 16
   doc.text(['Yours faithfully,', '', L.settings?.firm_name ?? ''], 14, y)
   doc.text(['Encl: As above'], 14, y + 24)
@@ -74,7 +69,7 @@ export function tablePdf(title: string, columns: string[], rows: (string | numbe
   doc.setFont('helvetica', 'bold').setFontSize(11).text(title, 14, y)
   doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(120).text(`Generated ${fmtDate(today())}`, 14, y + 4)
   doc.setTextColor(0)
-  autoTable(doc, { startY: y + 7, head: [columns], body: rows, styles: { fontSize: 7.5, cellPadding: 1.5 }, headStyles: { fillColor: [15, 23, 42] } })
+  autoTable(doc, { startY: y + 7, head: [columns], body: rows, styles: { fontSize: 7.5, cellPadding: 1.5 }, headStyles: { fillColor: [11, 87, 208] } })
   doc.save(`${title.replace(/[^\w-]+/g, '-')}.pdf`)
 }
 

@@ -39,7 +39,7 @@ export const labelOf = (key: string) => FIELD_LABELS[key] ?? key.replace(/_/g, '
 
 export const DEFAULT_MIS: string[] = [
   'ref_no', 'bank', 'branch', 'loan_account_no', 'borrower_name', 'owners', 'sro', 'execution_date',
-  'document_no', 'registration_date', 'status', 'issues', 'assigned_to', 'remarks',
+  'status', 'issues', 'assigned_to', 'remarks',
 ]
 
 export function cn(...c: (string | false | null | undefined)[]) { return c.filter(Boolean).join(' ') }

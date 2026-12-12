@@ -233,3 +233,16 @@ export const IMPORT_FIELDS = [
   'area', 'area_unit', 'village_ward', 'tehsil', 'district', 'sro', 'execution_date', 'deed_type',
   'property_type', 'remarks',
 ] as const
+
+/** Used when a bank has no checklist of its own. */
+export const DEFAULT_CHECKLIST = [
+  'Sanction letter',
+  'Original title documents',
+  'Owner ID and address proof',
+  'Draft deed approved by the bank',
+  'Stamp duty / e-stamp paid',
+  'SRO appointment booked',
+]
+
+/** Statuses after which the post-execution fields (final deed, billing) appear. */
+export const POST_EXECUTION: Status[] = ['executed', 'completed', 'delivered']

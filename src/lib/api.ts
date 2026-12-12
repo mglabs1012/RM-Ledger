@@ -10,13 +10,13 @@ export const useProfiles = () =>
   useQuery({ queryKey: ['profiles'], queryFn: async () => throwIf(await supabase.from('profiles').select('*').order('full_name')) as Profile[] })
 
 export const useBanks = () =>
-  useQuery({ queryKey: ['banks'], queryFn: async () => throwIf(await supabase.from('banks').select('*').order('sort').order('name')) as Bank[] })
+  useQuery({ queryKey: ['banks'], queryFn: async () => throwIf(await supabase.from('banks').select('*').order('name')) as Bank[] })
 
 export const useBranches = () =>
   useQuery({ queryKey: ['branches'], queryFn: async () => throwIf(await supabase.from('bank_branches').select('*').order('name')) as Branch[] })
 
 export const useMasters = () =>
-  useQuery({ queryKey: ['masters'], queryFn: async () => throwIf(await supabase.from('masters').select('*').order('sort').order('label')) as Master[] })
+  useQuery({ queryKey: ['masters'], queryFn: async () => throwIf(await supabase.from('masters').select('*').order('label')) as Master[] })
 
 export const useSettings = () =>
   useQuery({ queryKey: ['settings'], queryFn: async () => throwIf(await supabase.from('settings').select('*').single()) as Settings })
