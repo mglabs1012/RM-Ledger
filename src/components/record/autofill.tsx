@@ -93,7 +93,7 @@ export function mapExtracted(x: Extracted, L: Lookups, current: Partial<Executio
   put('branch_id', branchId)
   if (!current.branch_id && !branchId && branchName) newItems.push({ kind: 'branch', value: branchName, field: 'branch_id' })
   for (const k of ['bank_case_no', 'loan_account_no', 'application_no', 'borrower_name', 'property_address', 'plot_khasra_no',
-    'village_ward', 'tehsil', 'district', 'token_no', 'execution_date'] as const) put(k, s(k))
+    'village_ward', 'tehsil', 'district', 'execution_date'] as const) put(k, s(k))
   for (const k of ['loan_amount', 'area'] as const) put(k, n(k))
   put('area_unit', L.kind('area_unit').find((m) => norm(m.label) === norm(x.area_unit))?.label ?? s('area_unit'))
   const list = (kind: 'sro' | 'deed_type' | 'property_type', src: string, field: keyof Execution) => {
@@ -110,14 +110,15 @@ export function mapExtracted(x: Extracted, L: Lookups, current: Partial<Executio
   list('deed_type', 'deed_type', 'deed_type_id')
   list('property_type', 'property_type', 'property_type_id')
   put('bank_officer', s('bank_officer'))
-  const time = s('appointment_time')
-  if (time && /^\d{1,2}:\d{2}/.test(time)) put('appointment_time', time.slice(0, 5).padStart(5, '0'))
 
   const owners = (x.owners ?? []).filter((o) => o?.name).map(clean)
   if (owners.length && !(current.owners ?? []).some((o) => o.name)) fill.owners = owners as Owner[]
   for (const w of ['witness_1', 'witness_2'] as const) {
-    const v = x[w]
-    if (v?.name && !current[w]?.name) fill[w] = clean(v) as Witness
+    // the reader calls it father_or_husband (same as owners); the record stores father_name
+    const v = x[w] as (Witness & { father_or_husband?: string | null }) | undefined
+    if (!v?.name || current[w]?.name) continue
+    const father = v.father_or_husband ?? v.father_name
+    fill[w] = clean({ name: v.name, father_name: father && father !== v.address ? father : null, address: v.address, mobile: v.mobile }) as Witness
   }
   return { fill, conflicts, newItems, notes: x.notes }
 }
@@ -138,12 +139,29 @@ export async function readDocuments(files: File[], L: Lookups, current: Partial<
   return mapExtracted(res.fields, L, current)
 }
 
+/** Read the executed deed: fees for billing plus registration details. Only non-empty values come back. */
+export async function readDeed(file: File, L: Lookups): Promise<Partial<Execution>> {
+  const res = await callFunction<{ fields?: Record<string, unknown> }>('extract', { files: [await toPayload(file)], mode: 'deed' })
+  const f = res?.fields
+  if (!f) throw new Error('The deed could not be read')
+  const out: Partial<Execution> = {}
+  const num = (v: unknown) => (typeof v === 'number' && v > 0 ? v : null)
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  const put = <K extends keyof Execution>(k: K, v: unknown) => { if (v != null) out[k] = v as Execution[K] }
+  put('stamp_duty', num(f.stamp_duty))
+  put('registration_fee', num((Number(f.registration_fee) || 0) + (Number(f.other_charges) || 0)) )
+  for (const k of ['document_no', 'book_no', 'volume_no', 'page_from', 'page_to', 'registration_date'] as const) put(k, str(f[k]))
+  const sro = fuzzy(L.kind('sro'), f.sro_name)
+  if (sro) put('sro_id', sro)
+  return out
+}
+
 /* ───────────────────────── labels ───────────────────────── */
 const LABELS: Partial<Record<keyof Execution, string>> = {
   bank_id: 'Bank', branch_id: 'Branch', bank_case_no: 'Bank case no', loan_account_no: 'Loan A/c no', application_no: 'Application no',
   borrower_name: 'Borrower', loan_amount: 'Loan amount', deed_type_id: 'Deed type', owners: 'Owners', property_type_id: 'Property type',
   property_address: 'Property address', plot_khasra_no: 'Plot / Khasra no', area: 'Area', area_unit: 'Area unit', village_ward: 'Village / Ward',
-  tehsil: 'Tehsil', district: 'District', sro_id: 'SRO office', execution_date: 'Execution date', token_no: 'Token no', bank_officer: 'Bank officer', appointment_time: 'Appointment time', witness_1: 'Witness 1', witness_2: 'Witness 2',
+  tehsil: 'Tehsil', district: 'District', sro_id: 'SRO office', execution_date: 'Execution date', bank_officer: 'Bank officer', witness_1: 'Witness 1', witness_2: 'Witness 2',
 }
 export const fieldLabel = (k: string) => LABELS[k as keyof Execution] ?? k.replace(/_id$/, '').replace(/_/g, ' ')
 export function showValue(k: string, v: unknown, L: Lookups) {

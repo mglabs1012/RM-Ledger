@@ -26,12 +26,29 @@ const FIELDS = {
   owners: { type: 'array', items: person({ aadhaar_last4: str }) },
   property_type: str, property_address: str, plot_khasra_no: str, area: str, area_unit: str,
   village_ward: str, tehsil: str, district: str,
-  sro_name: str, execution_date: str, appointment_time: str, token_no: str,
+  sro_name: str, execution_date: str,
   witness_1: person(), witness_2: person(),
   notes: str,
 }
 const SCHEMA = { type: 'object', additionalProperties: false, properties: FIELDS, required: Object.keys(FIELDS) }
-const NUMERIC = new Set(['loan_amount', 'area'])
+const NUMERIC = new Set(['loan_amount', 'area', 'stamp_duty', 'registration_fee', 'other_charges'])
+
+// Mode "deed": the executed / registered deed PDF uploaded after execution — fees for billing and registration details.
+const DEED_FIELDS = {
+  stamp_duty: str, registration_fee: str, other_charges: str,
+  document_no: str, book_no: str, volume_no: str, page_from: str, page_to: str,
+  registration_date: str, execution_date: str, sro_name: str,
+}
+const DEED_SCHEMA = { type: 'object', additionalProperties: false, properties: DEED_FIELDS, required: Object.keys(DEED_FIELDS) }
+const DEED_SYSTEM = `You read an executed and registered Indian mortgage / property deed (Hindi, English or both), including the
+Sub-Registrar endorsement pages, e-stamp certificate and registration fee receipt.
+Rules:
+- Return only what the document states; use "" for anything not present — never guess.
+- stamp_duty = total stamp duty paid (e-stamp / stamp paper / surcharge included) in rupees, plain number.
+- registration_fee = registration fee charged by the Sub-Registrar in rupees, plain number.
+- other_charges = any other government charges on the receipt (scanning, copying, user charges) added together, plain number.
+- document_no, book_no, volume_no, page_from, page_to = registration details from the SRO endorsement ("दस्तावेज़ संख्या", "पुस्तक संख्या",
+  "जिल्द", "पृष्ठ"). registration_date and execution_date as YYYY-MM-DD. sro_name = the Sub-Registrar office.`
 
 // Turn the model's "" back into null and numeric strings into numbers, so the app receives the same shape as before.
 function clean(v: unknown, key = ''): unknown {
@@ -61,9 +78,11 @@ Rules:
   plot_khasra_no = plot / house / khasra / survey number. area and area_unit as written (sq ft, sq yd, sq m, bigha, hectare...).
   village_ward, tehsil, district = where the property lies.
 - sro_name = the Sub-Registrar office where the deed is (or will be) registered — usually the tehsil or city of the property.
-  execution_date and appointment_time (24-hour HH:MM) = the SRO appointment / execution slot, if a slip or letter gives one.
+  execution_date = the SRO appointment / execution date, if a slip or letter gives one.
 - deed_type = the kind of deed being executed (mortgage deed, MODT / equitable mortgage, release deed, etc.).
-- witness_1, witness_2 = the witnesses named in the deed, if any.
+- witness_1, witness_2 = the witnesses named in the deed (usually at the end, "गवाह" / "Witness 1, 2"). For each witness:
+  name = the witness's own name; father_or_husband = ONLY the name written after S/o, W/o, D/o, पुत्र, पत्नी, पुत्री
+  (a person's name, never a place or address); address = where the witness lives. If no father's name is written, use "".
 - When KNOWN OPTIONS are given below, and the document refers to one of them (even with different spelling, an abbreviation,
   Hindi, or extra words like "Ltd" / "Branch" / "Sub Registrar"), return that option's exact text. Otherwise return the name
   as the document gives it, in English.
@@ -90,10 +109,12 @@ Deno.serve(async (req) => {
 
   let files: InFile[]
   let known: Known = {}
+  let mode = 'case'
   try {
     const body = await req.json()
     files = (body.files ?? []) as InFile[]
     known = (body.known ?? {}) as Known
+    mode = body.mode === 'deed' ? 'deed' : 'case'
   } catch {
     return json({ error: 'Invalid request' }, 400)
   }
@@ -111,16 +132,18 @@ Deno.serve(async (req) => {
       return json({ error: `Unsupported file type: ${f.name}` }, 400)
     }
   }
-  content.push({ type: 'text', text: `Extract the record fields from these ${files.length} document(s).${knownText(known)}` })
+  content.push({ type: 'text', text: mode === 'deed'
+    ? 'Extract the fees and registration details from this executed deed.'
+    : `Extract the record fields from these ${files.length} document(s).${knownText(known)}` })
 
   try {
     const client = new Anthropic()
     const res = await client.beta.messages.create({
       model: MODEL,
       max_tokens: 16000,
-      system: SYSTEM,
+      system: mode === 'deed' ? DEED_SYSTEM : SYSTEM,
       messages: [{ role: 'user', content }],
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: mode === 'deed' ? DEED_SCHEMA : SCHEMA } },
       // On a safety decline, let the API retry on a suitable fallback model inside the same call.
       ...FALLBACK,
     } as unknown as Anthropic.Beta.MessageCreateParamsNonStreaming)

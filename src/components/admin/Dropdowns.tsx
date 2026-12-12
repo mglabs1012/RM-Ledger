@@ -7,7 +7,7 @@ import { useLookups } from '../../lib/api'
 import { cn } from '../../lib/format'
 import { MASTER_KINDS, type Master, type MasterKind } from '../../lib/types'
 import { ask, Button, Empty, errMsg, Tabs } from '../ui'
-import { OLD_STARTER_SRO, RAJASTHAN_SRO, sroKey } from '../../lib/rajasthanSro'
+import { RAJASTHAN_SRO, sroKey, syncRajasthanSro } from '../../lib/rajasthanSro'
 
 const HINT: Record<MasterKind, string> = {
   issue: 'Reasons a case gets stuck. Group them so they are quick to find.',
@@ -51,26 +51,12 @@ export default function Dropdowns() {
       : await supabase.from('masters').insert({ kind, label: v, group: group.trim() || null, sort: 0 })
     if (r.error) toast.error(errMsg(r.error)); else { setLabel(''); refresh(); toast.success('Option added') }
   }
-  /** Load the official Rajasthan list: add missing offices, tidy matching old names, hide generic starter names. */
   async function loadSro() {
     setLoading(true)
     try {
-      const inserts: { kind: MasterKind; label: string; group: string; sort: number }[] = []
-      for (const o of RAJASTHAN_SRO) {
-        const same = all.find((m) => sroKey(m.label) === sroKey(o.label))
-        if (!same) { inserts.push({ kind: 'sro', label: o.label, group: o.group, sort: 0 }); continue }
-        const patch: Partial<Master> = {}
-        if (!same.active) patch.active = true
-        if (!same.group) patch.group = o.group
-        if (OLD_STARTER_SRO.includes(same.label)) patch.label = o.label
-        if (Object.keys(patch).length) { const u = await supabase.from('masters').update(patch).eq('id', same.id); if (u.error) throw u.error }
-      }
-      if (inserts.length) { const i = await supabase.from('masters').insert(inserts); if (i.error) throw i.error }
-      const official = new Set(RAJASTHAN_SRO.map((o) => sroKey(o.label)))
-      const generic = all.filter((m) => m.active && OLD_STARTER_SRO.includes(m.label) && !official.has(sroKey(m.label))).map((m) => m.id)
-      if (generic.length) { const h = await supabase.from('masters').update({ active: false }).in('id', generic); if (h.error) throw h.error }
+      const r = await syncRajasthanSro(all)
       refresh()
-      toast.success(`Loaded Rajasthan SRO offices: ${inserts.length} added${generic.length ? `, ${generic.length} old generic names hidden` : ''}`)
+      toast.success(`Rajasthan SRO offices: ${r.added} added${r.hidden ? `, ${r.hidden} old generic names hidden` : ''}`)
     } catch (e) { toast.error(errMsg(e)) } finally { setLoading(false) }
   }
 

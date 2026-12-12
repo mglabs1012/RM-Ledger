@@ -1,3 +1,6 @@
+import { supabase } from './supabase'
+import type { Master } from './types'
+
 // Full-time Sub-Registrar offices of Rajasthan, grouped by DIG (stamps) circle.
 // Source: Department of Registration & Stamps, Rajasthan — "Contacts of Full Time Sub Registrar Offices"
 // (igrs.rajasthan.gov.in, Circle (DIG) Office page), read December 2026.
@@ -36,3 +39,28 @@ export function sroKey(label: string) {
   return label.toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ').map((t) => roman[t] ?? t)
     .filter((t) => t && !['sro', 'sr', 'sub', 'registrar', 'office'].includes(t)).join(' ')
 }
+
+/** Add missing official offices, tidy matching old names, hide generic starter names. Safe to run repeatedly. */
+export async function syncRajasthanSro(all: Master[]) {
+  const sro = all.filter((m) => m.kind === 'sro')
+  const inserts: { kind: 'sro'; label: string; group: string; sort: number }[] = []
+  for (const o of RAJASTHAN_SRO) {
+    const same = sro.find((m) => sroKey(m.label) === sroKey(o.label))
+    if (!same) { inserts.push({ kind: 'sro', label: o.label, group: o.group, sort: 0 }); continue }
+    const patch: Partial<Master> = {}
+    if (!same.active) patch.active = true
+    if (!same.group) patch.group = o.group
+    if (OLD_STARTER_SRO.includes(same.label) && !sro.some((m) => m.label === o.label)) patch.label = o.label
+    if (Object.keys(patch).length) { const u = await supabase.from('masters').update(patch).eq('id', same.id); if (u.error) throw u.error }
+  }
+  // one round trip for all new offices; duplicates (added meanwhile by someone else) are ignored
+  if (inserts.length) { const i = await supabase.from('masters').upsert(inserts, { onConflict: 'kind,label', ignoreDuplicates: true }); if (i.error) throw i.error }
+  const official = new Set(RAJASTHAN_SRO.map((o) => sroKey(o.label)))
+  const generic = sro.filter((m) => m.active && OLD_STARTER_SRO.includes(m.label) && !official.has(sroKey(m.label))).map((m) => m.id)
+  if (generic.length) { const h = await supabase.from('masters').update({ active: false }).in('id', generic); if (h.error) throw h.error }
+  return { added: inserts.length, hidden: generic.length }
+}
+
+/** Missing official offices in the current list (active ones only). */
+export const missingRajasthanSro = (all: Master[]) =>
+  RAJASTHAN_SRO.filter((o) => !all.some((m) => m.kind === 'sro' && m.active && sroKey(m.label) === sroKey(o.label)))

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { AlertTriangle, CheckCircle2, ChevronDown, FileUp, History, MessageSquare, Pencil, Plus, Send, Sparkles, Truck, UserCheck } from 'lucide-react'
-import { addEvent, useEvents, type Lookups } from '../../lib/api'
+import { addEvent, useEvents, patchExecutions, type Lookups } from '../../lib/api'
 import { supabase } from '../../lib/supabase'
 import { useAuth } from '../../lib/auth'
 import { cn, fmtDateTime, labelOf } from '../../lib/format'
@@ -20,7 +20,7 @@ const ID_FIELDS: Record<string, 'master' | 'bank' | 'branch' | 'profile'> = {
 }
 
 export default function Timeline({ executionId, L }: { executionId: string; L: Lookups }) {
-  const { profile, viewAs } = useAuth()
+  const { profile } = useAuth()
   const qc = useQueryClient()
   const { data: events = [] } = useEvents(executionId)
   const [text, setText] = useState('')
@@ -32,12 +32,15 @@ export default function Timeline({ executionId, L }: { executionId: string; L: L
     if (!m || !profile) return
     setBusy(true)
     try {
-      await addEvent(executionId, 'remark', m, profile.id, viewAs?.id ?? null)
-      // keep the record's "latest remark" in step (shown in the ledger and MIS)
-      await supabase.from('executions').update({ remarks: m, acting_as: viewAs?.id ?? null }).eq('id', executionId)
+      // add the remark and update the record's "latest remark" together (one wait instead of two)
+      const [, upd] = await Promise.all([
+        addEvent(executionId, 'remark', m, profile.id, null),
+        supabase.from('executions').update({ remarks: m, acting_as: null }).eq('id', executionId),
+      ])
+      if (upd.error) throw upd.error
       setText('')
       qc.invalidateQueries({ queryKey: ['events', executionId] })
-      qc.invalidateQueries({ queryKey: ['executions'] })
+      patchExecutions(qc, [{ id: executionId, remarks: m }])
     } catch (e) { toast.error(errMsg(e)) }
     setBusy(false)
   }

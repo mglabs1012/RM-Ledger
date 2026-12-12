@@ -12,13 +12,13 @@ import { cn, fmtDate, fmtDateTime } from '../lib/format'
 import { DEFAULT_CHECKLIST, POST_EXECUTION, statusMeta, type ChecklistItem, type Execution, type Owner, type Status, type Witness } from '../lib/types'
 import {
   ask, Avatar, Badge, Button, Chip, Collapse, DatePicker, errMsg, Field, Menu, Portal, Section, Segmented, Select, Spinner,
-  StatusBadge, TimePicker, todayIso, toOpts, type Opt,
+  StatusBadge, todayIso, toOpts, type Opt,
 } from '../components/ui'
 import Timeline from '../components/record/Timeline'
 import DeedVersions from '../components/record/DeedVersions'
 import BillingBox from '../components/record/BillingBox'
 import { AutofillBanner, DOC_ACCEPT, DropOverlay, readDocuments, ReadingCard, UploadStart, usePageDrop, type Conflict, type NewItem } from '../components/record/autofill'
-import { bankTypeOf, makeShortCode } from '../components/admin/BankImport'
+import { bankTypeOf, makeShortCode } from '../lib/bankNames'
 import { useQueryClient } from '@tanstack/react-query'
 
 const EMPTY: Partial<Execution> = { status: 'scheduled', priority: 'normal', owners: [{ name: '' }], witness_1: {}, witness_2: {}, checklist: [], issue_ids: [], issue_open: false, custom: {} }
@@ -153,6 +153,14 @@ export default function ExecutionPage() {
     }
   }
   const dragging = usePageDrop(startRead, !reading)
+
+  /** Values read from the uploaded final deed (fees, registration details): fill in, mark, open billing. */
+  function fromDeed(v: Partial<Execution>) {
+    setDraft((d) => ({ ...d, ...v }))
+    setSuggested((x) => new Set([...x, ...Object.keys(v)]))
+    setDirty(true)
+    setOpen((o) => ({ ...o, billing: true }))
+  }
 
   /** Add a bank / branch / list option the documents named, then fill the field with it. */
   async function addNew(n: NewItem) {
@@ -405,12 +413,10 @@ export default function ExecutionPage() {
           </Section>
 
           <Section title="Execution at SRO" icon={MapPin} open={open.sro} onToggle={() => toggle('sro')}
-            summary={join(L.masterById[e.sro_id ?? '']?.label, fmtDate(e.execution_date), e.appointment_time?.slice(0, 5), e.token_no && `Token ${e.token_no}`) || 'Not scheduled yet'}>
+            summary={join(L.masterById[e.sro_id ?? '']?.label, fmtDate(e.execution_date)) || 'Not scheduled yet'}>
             <Grid>
-              <Field label="SRO office" className="sm:col-span-2 xl:col-span-1">{sel('sro_id', masterOpts('sro'))}</Field>
+              <Field label="SRO office">{sel('sro_id', masterOpts('sro'))}</Field>
               <Field label="Execution date">{date('execution_date', true)}</Field>
-              <Field label="Appointment time"><TimePicker value={e.appointment_time} onChange={(v) => set('appointment_time', v)} suggested={suggested.has('appointment_time')} /></Field>
-              <Field label="Token no">{inp('token_no')}</Field>
             </Grid>
           </Section>
 
@@ -484,12 +490,12 @@ export default function ExecutionPage() {
           <Collapse open={executed} className="space-y-3">
             <Section title="Final deed" icon={FileCheck2} open={open.deed} onToggle={() => toggle('deed')}
               summary={isNew ? 'Save the record first' : 'Executed deed PDF, with versions'}>
-              <DeedVersions executionId={isNew ? undefined : e.id} L={L} />
+              <DeedVersions executionId={isNew ? undefined : e.id} L={L} onRead={fromDeed} />
             </Section>
             {isRealAdmin && !viewAs && (
               <Section title="Billing" icon={IndianRupee} open={open.billing} onToggle={() => toggle('billing')} summary="Fee, invoice and payment" badge={<Badge tone="brand">Admin</Badge>}>
                 {isNew || !e.id ? <p className="text-sm text-ink-500">Save the record first.</p>
-                  : <BillingBox executionId={e.id} defaultFee={Number(L.bankById[e.bank_id ?? '']?.default_fee ?? 0)} />}
+                  : <BillingBox executionId={e.id} defaultFee={Number(L.bankById[e.bank_id ?? '']?.default_fee ?? 0)} fromDeed={{ stamp_duty: e.stamp_duty, registration_fee: e.registration_fee }} />}
               </Section>
             )}
           </Collapse>

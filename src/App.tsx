@@ -6,7 +6,7 @@ import Layout from './components/Layout'
 import { Spinner } from './components/ui'
 import Login from './pages/Login'
 import Ledger from './pages/Ledger'
-import ExecutionPage from './pages/Execution'
+const ExecutionPage = lazy(() => import('./pages/Execution'))
 
 const Reports = lazy(() => import('./pages/Reports'))
 const Admin = lazy(() => import('./pages/Admin'))

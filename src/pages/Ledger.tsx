@@ -75,7 +75,7 @@ export default function Ledger() {
       if (f.deed && e.deed_type_id !== f.deed) return false
       if (s) {
         const hay = [e.ref_no, e.bank_case_no, e.loan_account_no, e.application_no, e.borrower_name, ownerNames(e),
-          ...(e.owners ?? []).map((o) => o.mobile), e.plot_khasra_no, e.token_no].join(' ').toLowerCase()
+          ...(e.owners ?? []).map((o) => o.mobile), e.plot_khasra_no].join(' ').toLowerCase()
         if (!hay.includes(s)) return false
       }
       return true

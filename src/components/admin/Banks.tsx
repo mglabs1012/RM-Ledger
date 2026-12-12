@@ -257,4 +257,4 @@ function MisEditor({ value, onChange }: { value: MisColumn[]; onChange: (v: MisC
 }
 
 /** Fields no longer captured in the app; hidden from new MIS layouts. */
-const RETIRED = ['document_no', 'book_no', 'volume_no', 'pages', 'registration_date', 'stamp_duty', 'registration_fee', 'certified_copy_status', 'delivered_to_bank_date', 'courier_ref']
+const RETIRED = ['document_no', 'book_no', 'volume_no', 'pages', 'registration_date', 'stamp_duty', 'registration_fee', 'certified_copy_status', 'delivered_to_bank_date', 'courier_ref', 'token_no', 'appointment_time']

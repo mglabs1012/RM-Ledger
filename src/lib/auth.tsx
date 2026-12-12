@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import type { Profile, Role } from './types'
@@ -27,12 +27,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [loading, setLoading] = useState(true)
-  const [viewAs, setViewAsState] = useState<Profile | null>(() => {
-    try { return JSON.parse(sessionStorage.getItem(VIEW_AS_KEY) || 'null') } catch { return null }
-  })
+  // "View as" was removed; clear any value left over from older versions.
+  useEffect(() => { try { sessionStorage.removeItem(VIEW_AS_KEY) } catch { /* ignore */ } }, [])
+  const loadedFor = useRef<string | null>(null)
 
-  async function loadProfile(uid: string | undefined) {
-    if (!uid) { setProfile(null); return }
+  async function loadProfile(uid: string | undefined, force = false) {
+    if (!uid) { loadedFor.current = null; setProfile(null); return }
+    // sign-in and token refresh both fire auth events: fetch the profile once per user, not on every event
+    if (!force && loadedFor.current === uid) return
+    loadedFor.current = uid
     const { data } = await supabase.from('profiles').select('*').eq('id', uid).single()
     setProfile((data as Profile) ?? null)
   }
@@ -51,26 +54,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const isRealAdmin = profile?.role === 'admin' && profile.active
-  const setViewAs = (p: Profile | null) => {
-    setViewAsState(p)
-    try { p ? sessionStorage.setItem(VIEW_AS_KEY, JSON.stringify(p)) : sessionStorage.removeItem(VIEW_AS_KEY) } catch { /* ignore */ }
-  }
+  const setViewAs = () => {}
 
   const value = useMemo<AuthState>(() => {
-    const activeViewAs = isRealAdmin ? viewAs : null
     return {
       session,
       profile,
       loading,
       isRealAdmin: Boolean(isRealAdmin),
-      viewAs: activeViewAs,
+      viewAs: null,
       setViewAs,
-      role: activeViewAs ? 'rm' : (profile?.role ?? 'rm'),
-      scopeUserId: activeViewAs ? activeViewAs.id : profile?.role === 'admin' ? null : (profile?.id ?? null),
-      signOut: async () => { setViewAs(null); await supabase.auth.signOut() },
-      reloadProfile: () => loadProfile(session?.user.id),
+      role: profile?.role ?? 'rm',
+      scopeUserId: profile?.role === 'admin' ? null : (profile?.id ?? null),
+      signOut: async () => { await supabase.auth.signOut() },
+      reloadProfile: () => loadProfile(session?.user.id, true),
     }
-  }, [session, profile, loading, viewAs, isRealAdmin])
+  }, [session, profile, loading, isRealAdmin])
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }

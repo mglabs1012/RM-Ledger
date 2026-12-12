@@ -7,6 +7,8 @@ import { useLookups } from '../../lib/api'
 import { cn } from '../../lib/format'
 import type { Bank, Branch } from '../../lib/types'
 import { Badge, Button, Collapse, DropZone, errMsg, Modal, Select, Switch, Tabs, toOpts } from '../ui'
+import { bankTypeOf, makeShortCode } from '../../lib/bankNames'
+export { bankTypeOf, makeShortCode }
 
 /* ───────── target fields ───────── */
 const FIELDS = {
@@ -15,7 +17,6 @@ const FIELDS = {
   officer_email: 'Officer e-mail', address: 'Branch address', active: 'Active (yes/no)',
 } as const
 type Target = keyof typeof FIELDS
-const BANK_TYPES = ['Bank', 'NBFC', 'HFC', 'SFB', 'Other']
 const FIELD_OPTS = [
   ...(['bank_name', 'short_code', 'bank_type', 'default_fee'] as Target[]).map((k) => ({ value: k, label: FIELDS[k], group: 'Bank' })),
   ...(['branch_name', 'city', 'ifsc', 'officer_name', 'officer_phone', 'officer_email', 'address', 'active'] as Target[]).map((k) => ({ value: k, label: FIELDS[k], group: 'Branch' })),
@@ -99,26 +100,7 @@ function autoMap(headers: string[]): Record<string, Target | ''> {
   return m
 }
 
-export const bankTypeOf = (raw: string, name: string): string => {
-  const s = `${raw} ${raw ? '' : name}`.toLowerCase()
-  if (BANK_TYPES.some((t) => t.toLowerCase() === raw.toLowerCase())) return BANK_TYPES.find((t) => t.toLowerCase() === raw.toLowerCase())!
-  if (/small finance|sfb/.test(s)) return 'SFB'
-  if (/housing|hfc|home finance|home loans/.test(s)) return 'HFC'
-  if (/nbfc|finance|fincorp|capital|credit|leasing|investment/.test(s)) return 'NBFC'
-  if (/bank/.test(s)) return 'Bank'
-  return raw ? 'Other' : 'Bank'
-}
 
-export function makeShortCode(name: string, taken: Set<string>) {
-  const stop = new Set(['of', 'and', 'the', 'ltd', 'limited', 'pvt', 'private', 'co', 'company', '&'])
-  const words = name.replace(/[^A-Za-z0-9 &]/g, ' ').split(/\s+/).filter((w) => w && !stop.has(w.toLowerCase()))
-  let base = words.length > 1 ? words.map((w) => w[0]).join('') : (words[0] ?? 'BANK').slice(0, 5)
-  base = base.toUpperCase().slice(0, 8) || 'BANK'
-  let code = base
-  for (let i = 2; taken.has(code); i++) code = `${base}${i}`
-  taken.add(code)
-  return code
-}
 
 type PlanRow = {
   n: number; bankKey: string; bankLabel: string; bankIsNew: boolean

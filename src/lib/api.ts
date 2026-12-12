@@ -6,20 +6,21 @@ import type { Bank, Billing, Branch, DeedVersion, ExecEvent, Execution, Master, 
 const throwIf = <T,>(r: { data: T; error: unknown }) => { if (r.error) throw r.error; return r.data }
 
 // ---------- reference data ----------
+const REF_STALE = 5 * 60_000 // banks, lists, team: changes are pushed live, so no need to re-download every minute
 export const useProfiles = () =>
-  useQuery({ queryKey: ['profiles'], queryFn: async () => throwIf(await supabase.from('profiles').select('*').order('full_name')) as Profile[] })
+  useQuery({ queryKey: ['profiles'], staleTime: REF_STALE, queryFn: async () => throwIf(await supabase.from('profiles').select('*').order('full_name')) as Profile[] })
 
 export const useBanks = () =>
-  useQuery({ queryKey: ['banks'], queryFn: async () => throwIf(await supabase.from('banks').select('*').order('name')) as Bank[] })
+  useQuery({ queryKey: ['banks'], staleTime: REF_STALE, queryFn: async () => throwIf(await supabase.from('banks').select('*').order('name')) as Bank[] })
 
 export const useBranches = () =>
-  useQuery({ queryKey: ['branches'], queryFn: async () => throwIf(await supabase.from('bank_branches').select('*').order('name')) as Branch[] })
+  useQuery({ queryKey: ['branches'], staleTime: REF_STALE, queryFn: async () => throwIf(await supabase.from('bank_branches').select('*').order('name')) as Branch[] })
 
 export const useMasters = () =>
-  useQuery({ queryKey: ['masters'], queryFn: async () => throwIf(await supabase.from('masters').select('*').order('label')) as Master[] })
+  useQuery({ queryKey: ['masters'], staleTime: REF_STALE, queryFn: async () => throwIf(await supabase.from('masters').select('*').order('label')) as Master[] })
 
 export const useSettings = () =>
-  useQuery({ queryKey: ['settings'], queryFn: async () => throwIf(await supabase.from('settings').select('*').single()) as Settings })
+  useQuery({ queryKey: ['settings'], staleTime: REF_STALE, queryFn: async () => throwIf(await supabase.from('settings').select('*').single()) as Settings })
 
 /** Lookup helpers built once per render from cached reference data. */
 export function useLookups() {
@@ -39,12 +40,32 @@ export function useLookups() {
 export type Lookups = ReturnType<typeof useLookups>
 
 // ---------- executions ----------
+/** Put changed rows into the cached ledger instead of downloading every record again. */
+export function patchExecutions(qc: ReturnType<typeof useQueryClient>, rows: Partial<Execution>[], removedIds: string[] = []) {
+  qc.setQueryData<Execution[]>(['executions'], (old) => {
+    if (!old) return old
+    const gone = new Set(removedIds)
+    const byId = new Map(rows.filter((r) => r.id).map((r) => [r.id!, r]))
+    const next: Execution[] = []
+    for (const e of old) {
+      if (gone.has(e.id)) continue
+      const r = byId.get(e.id)
+      if (!r) { next.push(e); continue }
+      byId.delete(e.id)
+      if (!r.deleted_at) next.push({ ...e, ...r } as Execution)
+    }
+    // new rows go on top (the list is newest-first)
+    const added = [...byId.values()].filter((r) => !r.deleted_at && r.ref_no) as Execution[]
+    return [...added, ...next].sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0))
+  })
+}
+
 export function useExecutions() {
   const { scopeUserId } = useAuth()
   return useQuery({
     queryKey: ['executions'],
     queryFn: () => fetchAll<Execution>((a, b) => supabase.from('executions').select('*').is('deleted_at', null).order('updated_at', { ascending: false }).range(a, b)),
-    // "View as" narrows what the admin sees to exactly what that employee would see
+    // employees see their own records (the database enforces this too)
     select: (rows) => (scopeUserId ? rows.filter((r) => r.assigned_to === scopeUserId || r.created_by === scopeUserId) : rows),
   })
 }
@@ -107,15 +128,14 @@ export function cleanForWrite(e: Partial<Execution>) {
 
 export function useSaveExecution() {
   const qc = useQueryClient()
-  const { viewAs } = useAuth()
   return useMutation({
     mutationFn: async (e: Partial<Execution>) => {
-      const payload = { ...cleanForWrite(e), acting_as: viewAs?.id ?? null }
+      const payload = { ...cleanForWrite(e), acting_as: null }
       if (e.id) return throwIf(await supabase.from('executions').update(payload).eq('id', e.id).select().single()) as Execution
       return throwIf(await supabase.from('executions').insert(payload).select().single()) as Execution
     },
     onSuccess: (row) => {
-      qc.invalidateQueries({ queryKey: ['executions'] })
+      patchExecutions(qc, [row])
       qc.setQueryData(['execution', row.id], row)
       qc.invalidateQueries({ queryKey: ['events', row.id] })
     },
@@ -124,11 +144,10 @@ export function useSaveExecution() {
 
 export function useBulkUpdate() {
   const qc = useQueryClient()
-  const { viewAs } = useAuth()
   return useMutation({
     mutationFn: async ({ ids, patch }: { ids: string[]; patch: Partial<Execution> }) =>
-      throwIf(await supabase.from('executions').update({ ...patch, acting_as: viewAs?.id ?? null }).in('id', ids)),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['executions'] }),
+      throwIf(await supabase.from('executions').update({ ...patch, acting_as: null }).in('id', ids).select()) as Execution[],
+    onSuccess: (rows) => patchExecutions(qc, rows ?? []),
   })
 }
 

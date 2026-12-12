@@ -2,10 +2,11 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { AlertTriangle, BarChart3, Bell, Check, Eye, FileUp, LogOut, MessageSquare, Plus, Settings2, Shield, Table2, UserRound, WifiOff, type LucideIcon } from 'lucide-react'
+import { AlertTriangle, BarChart3, Bell, FileUp, LogOut, MessageSquare, Plus, Settings2, Shield, Table2, UserRound, WifiOff, type LucideIcon } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 import { supabase } from '../lib/supabase'
-import { useLookups, useRecentEvents } from '../lib/api'
+import { missingRajasthanSro, syncRajasthanSro } from '../lib/rajasthanSro'
+import { patchExecutions, useLookups, useRecentEvents } from '../lib/api'
 import { cn, fmtDateTime } from '../lib/format'
 import type { ExecEvent, Execution } from '../lib/types'
 import { Avatar, Button, Popover } from './ui'
@@ -18,6 +19,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const loc = useLocation()
   const nav = useNavigate()
   useRealtime()
+  useAutoSro(role === 'admin')
 
   const items: NavItem[] = [
     { to: '/', label: 'Ledger', icon: Table2 },
@@ -109,38 +111,25 @@ function BottomNav({ items }: { items: NavItem[] }) {
 
 /* ───────── status banners under the bar ───────── */
 function Banners({ online }: { online: boolean }) {
-  const { viewAs, setViewAs } = useAuth()
-  if (!viewAs && online) return null
+  if (online) return null
   return (
-    <div className="animate-fade-in">
-      {viewAs && (
-        <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 bg-amber-100 px-4 py-2 text-sm text-amber-950">
-          <Eye size={15} /> Viewing as <b className="font-medium">{viewAs.full_name}</b> <span className="hidden text-amber-900/70 sm:inline">· edits are recorded under your name</span>
-          <button className="rounded-full px-3 py-0.5 text-sm font-medium text-amber-950 underline-offset-2 hover:underline" onClick={() => setViewAs(null)}>Exit view</button>
-        </div>
-      )}
-      {!online && (
-        <div className="flex items-center justify-center gap-2 bg-ink-900 px-4 py-2 text-sm text-white">
-          <WifiOff size={15} /> No internet connection. Changes can't be saved.
-        </div>
-      )}
+    <div className="flex items-center justify-center gap-2 bg-ink-900 px-4 py-2 text-sm text-white animate-fade-in">
+      <WifiOff size={15} /> No internet connection. Changes can't be saved.
     </div>
   )
 }
 
-/* ───────── user menu (profile, view-as, sign out) ───────── */
+/* ───────── user menu (profile, sign out) ───────── */
 function UserMenu() {
-  const { profile, isRealAdmin, viewAs, setViewAs, signOut } = useAuth()
-  const L = useLookups()
-  const employees = L.profiles.filter((p) => p.role === 'rm' && p.active)
+  const { profile, isRealAdmin, signOut } = useAuth()
   return (
     <Popover width={290} trigger={({ ref, toggle, open }) => (
       <button ref={ref} onClick={toggle}
         className={cn('flex items-center gap-2 rounded-full p-1 transition-colors hover:bg-ink-900/[0.05] lg:pr-3', open && 'bg-ink-900/[0.05]')}>
-        <Avatar name={viewAs?.full_name ?? profile?.full_name} size={34} />
+        <Avatar name={profile?.full_name} size={34} />
         <span className="hidden text-left leading-tight lg:block">
           <span className="block max-w-36 truncate text-[13px] font-medium text-ink-900">{profile?.full_name}</span>
-          <span className="block text-[11px] text-ink-400">{viewAs ? `as ${viewAs.full_name}` : isRealAdmin ? 'Admin' : 'Employee'}</span>
+          <span className="block text-[11px] text-ink-400">{isRealAdmin ? 'Admin' : 'Employee'}</span>
         </span>
       </button>
     )}>
@@ -153,24 +142,6 @@ function UserMenu() {
               <div className="flex items-center gap-1 text-xs text-ink-500">{isRealAdmin ? <><Shield size={12} /> Admin</> : <><UserRound size={12} /> Employee</>} · {profile?.username}</div>
             </div>
           </div>
-          {isRealAdmin && (
-            <div className="border-b border-ink-200 py-1.5">
-              <div className="overline px-4 pb-1 pt-1.5">View the app as</div>
-              <div className="max-h-56 overflow-y-auto">
-                {[{ id: '', full_name: 'Admin (you)' }, ...employees].map((p) => {
-                  const on = (viewAs?.id ?? '') === p.id
-                  return (
-                    <button key={p.id} onClick={() => { setViewAs(employees.find((e) => e.id === p.id) ?? null); close() }}
-                      className={cn('flex w-full items-center gap-2.5 px-4 py-1.5 text-left text-sm transition-colors hover:bg-ink-100', on && 'font-semibold text-ink-900')}>
-                      <Avatar name={p.full_name} size={24} />
-                      <span className="flex-1 truncate">{p.full_name}</span>
-                      {on && <Check size={16} className="text-brand-600" />}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          )}
           <div className="py-1.5">
             <button onClick={() => { close(); signOut() }}
               className="flex h-10 w-full items-center gap-3 px-4 text-left text-sm text-ink-800 transition-colors hover:bg-ink-100">
@@ -207,8 +178,10 @@ function useRealtime() {
       .channel('rm-live')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'executions' }, (p) => {
         const row = (p.new ?? {}) as Partial<Execution>
-        qc.invalidateQueries({ queryKey: ['executions'] })
-        if (row.id) qc.invalidateQueries({ queryKey: ['execution', row.id] })
+        // patch the one changed row instead of re-downloading the whole ledger
+        if (p.eventType === 'DELETE') patchExecutions(qc, [], [(p.old as { id?: string })?.id ?? ''])
+        else patchExecutions(qc, [row])
+        if (row.id && row.updated_by !== profile.id) qc.invalidateQueries({ queryKey: ['execution', row.id] })
         if (row.updated_by && row.updated_by !== profile.id) {
           const who = lookupsRef.current.profileById[row.updated_by]?.full_name ?? 'Someone'
           const bank = lookupsRef.current.bankById[row.bank_id ?? '']?.short_code
@@ -293,4 +266,18 @@ function NotificationBell() {
       )}
     </Popover>
   )
+}
+
+/** Keep the official Rajasthan SRO offices in the list without anyone having to click anything. */
+function useAutoSro(enabled: boolean) {
+  const qc = useQueryClient()
+  const masters = useLookups().masters
+  const done = useRef(false)
+  useEffect(() => {
+    if (!enabled || done.current || !masters.length || !missingRajasthanSro(masters).length) return
+    done.current = true
+    syncRajasthanSro(masters)
+      .then((r) => { if (r.added) { qc.invalidateQueries({ queryKey: ['masters'] }); toast.success(`Added ${r.added} official Rajasthan SRO offices to your list`) } })
+      .catch(() => { done.current = false })
+  }, [enabled, masters, qc])
 }

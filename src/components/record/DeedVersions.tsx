@@ -4,16 +4,19 @@ import { toast } from 'sonner'
 import { Eye, FileText, Trash2 } from 'lucide-react'
 import { deleteDeed, openDeed, uploadDeed, useDeeds, type Lookups } from '../../lib/api'
 import { useAuth } from '../../lib/auth'
-import { cn, fmtDateTime } from '../../lib/format'
+import { cn, fmtDateTime, fmtMoney } from '../../lib/format'
+import type { Execution } from '../../lib/types'
+import { readDeed } from './autofill'
 import { ask, Badge, Button, DropZone, errMsg, Select } from '../ui'
 
-export default function DeedVersions({ executionId, L }: { executionId?: string; L: Lookups }) {
-  const { role, viewAs } = useAuth()
+export default function DeedVersions({ executionId, L, onRead }: { executionId?: string; L: Lookups; onRead?: (v: Partial<Execution>) => void }) {
+  const { role } = useAuth()
   const qc = useQueryClient()
   const { data: versions = [] } = useDeeds(executionId)
   const reasons = L.kind('version_reason')
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
+  const [reading, setReading] = useState(false)
   const defaultReason = versions.length ? (reasons.find((r) => r.label.startsWith('Corrected'))?.label ?? reasons[0]?.label ?? 'Corrected copy') : (reasons[0]?.label ?? 'First upload')
 
   async function upload(f: File | undefined) {
@@ -21,13 +24,25 @@ export default function DeedVersions({ executionId, L }: { executionId?: string;
     if (f.type && f.type !== 'application/pdf') return toast.error('Only PDF files can be uploaded as the final deed')
     setBusy(true)
     try {
-      await uploadDeed(executionId, f, reason || defaultReason, viewAs?.id ?? null)
-      toast.success('Final deed uploaded')
+      await uploadDeed(executionId, f, reason || defaultReason, null)
       setReason('')
       qc.invalidateQueries({ queryKey: ['deeds', executionId] })
       qc.invalidateQueries({ queryKey: ['deed-flags'] })
-    } catch (e) { toast.error(errMsg(e)) }
+    } catch (e) { setBusy(false); return void toast.error(errMsg(e)) }
     setBusy(false)
+    if (!onRead) return void toast.success('Final deed uploaded')
+    // read stamp duty, registration fee and registration details from the deed for billing
+    const id = toast.loading('Deed uploaded · reading fees for billing…')
+    setReading(true)
+    try {
+      const v = await readDeed(f, L)
+      if (Object.keys(v).length) {
+        onRead(v)
+        const fees = [v.stamp_duty && `stamp duty ${fmtMoney(v.stamp_duty)}`, v.registration_fee && `registration fee ${fmtMoney(v.registration_fee)}`].filter(Boolean).join(', ')
+        toast.success(fees ? `Read from the deed: ${fees}. Save the record to keep it.` : 'Read registration details from the deed. Save the record to keep them.', { id })
+      } else toast.success('Deed uploaded. No fees found in it — enter billing by hand.', { id })
+    } catch { toast.success('Deed uploaded. Fees could not be read — enter billing by hand.', { id }) }
+    setReading(false)
   }
 
   async function remove(id: string) {
@@ -71,7 +86,7 @@ export default function DeedVersions({ executionId, L }: { executionId?: string;
 
       <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_220px]">
         <DropZone accept="application/pdf" onFiles={(f) => upload(f[0])} disabled={busy} compact
-          title={busy ? 'Uploading…' : versions.length ? `Drop a corrected PDF to add v${versions[0].version + 1}` : 'Drop the executed deed PDF'}
+          title={busy ? 'Uploading…' : reading ? 'Reading fees from the deed…' : versions.length ? `Drop a corrected PDF to add v${versions[0].version + 1}` : 'Drop the executed deed PDF'}
           hint="PDF only, up to 15 MB. Older versions are kept." />
         {versions.length > 0 && (
           <div>
