@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { AlertCircle, Check, CheckCircle2, FileText, FileUp, RotateCcw, ScanText, Sparkles, X } from 'lucide-react'
+import { AlertCircle, Check, CheckCircle2, FileText, FileUp, Plus, RotateCcw, ScanText, Sparkles, X } from 'lucide-react'
 import { callFunction } from '../../lib/supabase'
 import type { Lookups } from '../../lib/api'
 import { cn } from '../../lib/format'
@@ -9,7 +9,9 @@ import { Button, Collapse, DropZone, Portal, ProgressBar } from '../ui'
 /* ───────────────────────── reading ───────────────────────── */
 type Extracted = Record<string, unknown> & { owners?: Owner[]; witness_1?: Witness; witness_2?: Witness; notes?: string | null }
 export type Conflict = { key: keyof Execution; value: unknown }
-export type ReadResult = { fill: Partial<Execution>; conflicts: Conflict[]; notes?: string | null }
+/** A bank, branch or list option named in the documents that isn't in your lists yet. */
+export type NewItem = { kind: 'bank' | 'branch' | 'sro' | 'deed_type' | 'property_type'; value: string; field: keyof Execution }
+export type ReadResult = { fill: Partial<Execution>; conflicts: Conflict[]; newItems: NewItem[]; notes?: string | null }
 
 export const DOC_ACCEPT = 'application/pdf,image/*'
 const MAX_FILES = 12
@@ -31,13 +33,38 @@ async function toPayload(file: File): Promise<{ name: string; media_type: string
 }
 
 const norm = (v: unknown) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
+// Words that don't tell two offices / banks apart.
+const NOISE = new Set(['the', 'of', 'ltd', 'limited', 'pvt', 'private', 'co', 'company', 'and', 'india', 'indian', 'branch', 'office',
+  'sub', 'registrar', 'sro', 'sr', 'tehsil', 'tahsil', 'tehsildar', 'deed', 'type', 'no', 'number'])
+const ROMAN: Record<string, string> = { i: '1', ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10', xi: '11', xii: '12' }
+const tokens = (v: unknown) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(' ')
+  .map((t) => ROMAN[t] ?? t).filter((t) => t && !NOISE.has(t))
+/** Best match from a list: exact, then the same key words, then one name containing the other. */
 const fuzzy = (list: { id: string; label: string }[], q: unknown) => {
   const s = norm(q)
   if (!s) return null
-  return list.find((m) => norm(m.label) === s)?.id
-    ?? list.find((m) => { const l = norm(m.label); return l.length > 2 && (l.includes(s) || s.includes(l)) })?.id
-    ?? null
+  const exact = list.find((m) => norm(m.label) === s)
+  if (exact) return exact.id
+  const qt = tokens(q)
+  if (!qt.length) return null
+  let best: { id: string; score: number } | null = null
+  for (const m of list) {
+    const mt = tokens(m.label)
+    if (!mt.length) continue
+    // every word of the shorter name must appear in the longer one; numbers (Jaipur 1 vs Jaipur 2) must agree
+    const short = qt.length <= mt.length ? qt : mt, long = short === qt ? mt : qt
+    if (!short.every((t) => long.includes(t))) continue
+    const numsQ = qt.filter((t) => /^\d+$/.test(t)).join(), numsM = mt.filter((t) => /^\d+$/.test(t)).join()
+    if (numsQ && numsM && numsQ !== numsM) continue
+    const score = short.length / long.length
+    if (!best || score > best.score) best = { id: m.id, score }
+  }
+  if (best) return best.id
+  return list.find((m) => { const l = norm(m.label); return l.length > 3 && (l.includes(s) || s.includes(l)) })?.id ?? null
 }
+// Short names banks often go by in documents.
+const BANK_ALIAS: Record<string, string> = { sbi: 'state bank of india', pnb: 'punjab national bank', bob: 'bank of baroda', boi: 'bank of india',
+  ubi: 'union bank of india', cbi: 'central bank of india' }
 const blank = (v: unknown) => v == null || v === '' || (Array.isArray(v) && v.length === 0)
 const clean = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== '')) as T
 
@@ -45,6 +72,7 @@ const clean = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).f
 export function mapExtracted(x: Extracted, L: Lookups, current: Partial<Execution>): ReadResult {
   const fill: Partial<Execution> = {}
   const conflicts: Conflict[] = []
+  const newItems: NewItem[] = []
   const put = <K extends keyof Execution>(k: K, v: unknown) => {
     if (blank(v)) return
     const cur = current[k]
@@ -54,17 +82,36 @@ export function mapExtracted(x: Extracted, L: Lookups, current: Partial<Executio
   const s = (k: string) => (blank(x[k]) ? null : String(x[k]).trim())
   const n = (k: string) => (blank(x[k]) || isNaN(Number(x[k])) ? null : Number(x[k]))
 
-  const bankId = fuzzy(L.banks.map((b) => ({ id: b.id, label: b.name })), x.bank_name) ?? fuzzy(L.banks.map((b) => ({ id: b.id, label: b.short_code })), x.bank_name)
+  const bankName = s('bank_name')
+  const bankQ = bankName ? (BANK_ALIAS[norm(bankName)] ?? bankName) : null
+  const bankId = fuzzy(L.banks.map((b) => ({ id: b.id, label: b.name })), bankQ) ?? fuzzy(L.banks.map((b) => ({ id: b.id, label: b.short_code })), bankName)
   if (!current.bank_id && bankId) fill.bank_id = bankId
+  if (!current.bank_id && !bankId && bankName) newItems.push({ kind: 'bank', value: bankName, field: 'bank_id' })
   const bid = current.bank_id ?? bankId
-  put('branch_id', fuzzy(L.branches.filter((b) => b.bank_id === bid).map((b) => ({ id: b.id, label: b.name })), x.branch_name))
+  const branchName = s('branch_name')
+  const branchId = bid ? fuzzy(L.branches.filter((b) => b.bank_id === bid).map((b) => ({ id: b.id, label: b.name })), branchName) : null
+  put('branch_id', branchId)
+  if (!current.branch_id && !branchId && branchName) newItems.push({ kind: 'branch', value: branchName, field: 'branch_id' })
   for (const k of ['bank_case_no', 'loan_account_no', 'application_no', 'borrower_name', 'property_address', 'plot_khasra_no',
     'village_ward', 'tehsil', 'district', 'token_no', 'execution_date'] as const) put(k, s(k))
   for (const k of ['loan_amount', 'area'] as const) put(k, n(k))
   put('area_unit', L.kind('area_unit').find((m) => norm(m.label) === norm(x.area_unit))?.label ?? s('area_unit'))
-  put('sro_id', fuzzy(L.kind('sro'), x.sro_name))
-  put('deed_type_id', fuzzy(L.kind('deed_type'), x.deed_type))
-  put('property_type_id', fuzzy(L.kind('property_type'), x.property_type))
+  const list = (kind: 'sro' | 'deed_type' | 'property_type', src: string, field: keyof Execution) => {
+    const v = s(src)
+    const id = fuzzy(L.kind(kind), v)
+    put(field, id)
+    if (v && !id && blank(current[field])) {
+      // save new offices in the list's own style: "Sub-Registrar Office, Chomu" → "SRO Chomu"
+      const name = kind === 'sro' ? `SRO ${v.replace(/\b(sub[\s-]*registrar|office|sro|s\.r\.o\.?|sr)\b[\s,:-]*/gi, '').trim()}` : v
+      newItems.push({ kind, value: name.trim() === 'SRO' ? v : name, field })
+    }
+  }
+  list('sro', 'sro_name', 'sro_id')
+  list('deed_type', 'deed_type', 'deed_type_id')
+  list('property_type', 'property_type', 'property_type_id')
+  put('bank_officer', s('bank_officer'))
+  const time = s('appointment_time')
+  if (time && /^\d{1,2}:\d{2}/.test(time)) put('appointment_time', time.slice(0, 5).padStart(5, '0'))
 
   const owners = (x.owners ?? []).filter((o) => o?.name).map(clean)
   if (owners.length && !(current.owners ?? []).some((o) => o.name)) fill.owners = owners as Owner[]
@@ -72,12 +119,21 @@ export function mapExtracted(x: Extracted, L: Lookups, current: Partial<Executio
     const v = x[w]
     if (v?.name && !current[w]?.name) fill[w] = clean(v) as Witness
   }
-  return { fill, conflicts, notes: x.notes }
+  return { fill, conflicts, newItems, notes: x.notes }
 }
 
 export async function readDocuments(files: File[], L: Lookups, current: Partial<Execution>): Promise<ReadResult> {
   const payload = await Promise.all(files.slice(0, MAX_FILES).map(toPayload))
-  const res = await callFunction<{ fields?: Extracted }>('extract', { files: payload })
+  // Tell the reader what's already in the lists, so it answers with the exact names you use.
+  const known = {
+    banks: L.banks.filter((b) => b.active).map((b) => `${b.name} (${b.short_code})`),
+    branches: L.branches.filter((b) => b.active).map((b) => `${L.bankById[b.bank_id]?.short_code ?? ''}: ${b.name}`),
+    sro_offices: L.kind('sro').map((m) => m.label),
+    deed_types: L.kind('deed_type').map((m) => m.label),
+    property_types: L.kind('property_type').map((m) => m.label),
+    area_units: L.kind('area_unit').map((m) => m.label),
+  }
+  const res = await callFunction<{ fields?: Extracted }>('extract', { files: payload, known })
   if (!res?.fields) throw new Error('The document reader gave no answer. Try again, or fill in manually.')
   return mapExtracted(res.fields, L, current)
 }
@@ -87,7 +143,7 @@ const LABELS: Partial<Record<keyof Execution, string>> = {
   bank_id: 'Bank', branch_id: 'Branch', bank_case_no: 'Bank case no', loan_account_no: 'Loan A/c no', application_no: 'Application no',
   borrower_name: 'Borrower', loan_amount: 'Loan amount', deed_type_id: 'Deed type', owners: 'Owners', property_type_id: 'Property type',
   property_address: 'Property address', plot_khasra_no: 'Plot / Khasra no', area: 'Area', area_unit: 'Area unit', village_ward: 'Village / Ward',
-  tehsil: 'Tehsil', district: 'District', sro_id: 'SRO office', execution_date: 'Execution date', token_no: 'Token no', witness_1: 'Witness 1', witness_2: 'Witness 2',
+  tehsil: 'Tehsil', district: 'District', sro_id: 'SRO office', execution_date: 'Execution date', token_no: 'Token no', bank_officer: 'Bank officer', appointment_time: 'Appointment time', witness_1: 'Witness 1', witness_2: 'Witness 2',
 }
 export const fieldLabel = (k: string) => LABELS[k as keyof Execution] ?? k.replace(/_id$/, '').replace(/_/g, ' ')
 export function showValue(k: string, v: unknown, L: Lookups) {
@@ -192,10 +248,16 @@ export function UploadStart({ onFiles, onManual }: { onFiles: (f: File[]) => voi
 }
 
 /* ───────────────────────── UI: result banner with conflicts ───────────────────────── */
-export function AutofillBanner({ filled, conflicts, notes, files, L, onUse, onUseAll, onDismiss, onMore }: {
-  filled: number; conflicts: Conflict[]; notes?: string | null; files: number; L: Lookups
-  onUse: (c: Conflict) => void; onUseAll: () => void; onDismiss: () => void; onMore: () => void
+const NEW_LABEL: Record<NewItem['kind'], string> = { bank: 'Bank', branch: 'Branch', sro: 'SRO office', deed_type: 'Deed type', property_type: 'Property type' }
+
+export function AutofillBanner({ filled, conflicts, newItems = [], notes, files, L, canAdd, onUse, onUseAll, onAdd, onDismiss, onMore }: {
+  filled: number; conflicts: Conflict[]; newItems?: NewItem[]; notes?: string | null; files: number; L: Lookups; canAdd: boolean
+  onUse: (c: Conflict) => void; onUseAll: () => void; onAdd: (n: NewItem) => Promise<void>; onDismiss: () => void; onMore: () => void
 }) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const add = async (n: NewItem) => { setBusy(n.kind); try { await onAdd(n) } finally { setBusy(null) } }
+  // a branch can only be added once its bank exists
+  const waitsForBank = (n: NewItem) => n.kind === 'branch' && newItems.some((x) => x.kind === 'bank')
   const [open, setOpen] = useState(conflicts.length > 0)
   return (
     <div className="card overflow-hidden border-brand-200 animate-fade-up">
@@ -215,6 +277,26 @@ export function AutofillBanner({ filled, conflicts, notes, files, L, onUse, onUs
           <Button size="icon-sm" variant="ghost" onClick={onDismiss} title="Dismiss"><X size={16} /></Button>
         </div>
       </div>
+      {newItems.length > 0 && (
+        <div className="border-t border-amber-200 bg-amber-50/60">
+          <div className="px-4 pt-2.5 text-[13px] font-medium text-amber-900">
+            Found in the documents but not in your lists yet{canAdd ? ' — add them in one click' : ' — ask your admin to add them'}
+          </div>
+          {newItems.map((n) => (
+            <div key={n.kind} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-sm sm:flex-nowrap">
+              <span className="w-36 shrink-0 text-ink-500">{NEW_LABEL[n.kind]}</span>
+              <span className="min-w-0 flex-1 truncate font-medium text-ink-900">{n.value}</span>
+              {canAdd && (
+                <Button size="sm" variant="soft" loading={busy === n.kind} disabled={waitsForBank(n) || !!busy} onClick={() => add(n)}
+                  title={waitsForBank(n) ? 'Add the bank first' : undefined}>
+                  <Plus size={14} /> Add {NEW_LABEL[n.kind].toLowerCase()}
+                </Button>
+              )}
+            </div>
+          ))}
+          <div className="pb-1.5" />
+        </div>
+      )}
       {notes && <div className="border-t border-brand-100 px-4 py-2.5 text-[13px] text-amber-900"><b>Note:</b> {notes}</div>}
       <Collapse open={open && conflicts.length > 0}>
         <div className="border-t border-ink-100">

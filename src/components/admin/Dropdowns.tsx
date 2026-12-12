@@ -1,17 +1,18 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Plus, Search, Trash2 } from 'lucide-react'
+import { Landmark, Plus, Search, Trash2 } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useLookups } from '../../lib/api'
 import { cn } from '../../lib/format'
 import { MASTER_KINDS, type Master, type MasterKind } from '../../lib/types'
 import { ask, Button, Empty, errMsg, Tabs } from '../ui'
+import { OLD_STARTER_SRO, RAJASTHAN_SRO, sroKey } from '../../lib/rajasthanSro'
 
 const HINT: Record<MasterKind, string> = {
   issue: 'Reasons a case gets stuck. Group them so they are quick to find.',
   remark: 'One-tap remarks shown under the timeline.',
-  sro: 'Sub-Registrar offices you visit.',
+  sro: 'Sub-Registrar offices, grouped by DIG circle.',
   deed_type: 'Kinds of deeds you execute.',
   property_type: 'Plot, flat, shop and so on.',
   area_unit: 'Units for the property area.',
@@ -26,10 +27,14 @@ export default function Dropdowns() {
   const [group, setGroup] = useState('')
   const [q, setQ] = useState('')
   const items = L.kind(kind)
+  const grouped = kind === 'issue' || kind === 'sro'
+  const [loading, setLoading] = useState(false)
+  const all = L.kind('sro', true)
+  const missingSro = RAJASTHAN_SRO.filter((o) => !all.some((m) => m.active && sroKey(m.label) === sroKey(o.label)))
   const groups = [...new Set(items.map((i) => i.group).filter(Boolean))] as string[]
   const s = q.trim().toLowerCase()
   const shown = (s ? items.filter((m) => `${m.label} ${m.group ?? ''}`.toLowerCase().includes(s)) : items)
-    .slice().sort((a, b) => (kind === 'issue' ? (a.group ?? '~').localeCompare(b.group ?? '~') : 0) || a.label.localeCompare(b.label))
+    .slice().sort((a, b) => (grouped ? (a.group ?? '~').localeCompare(b.group ?? '~') : 0) || a.label.localeCompare(b.label, undefined, { numeric: true }))
   const refresh = () => qc.invalidateQueries({ queryKey: ['masters'] })
 
   async function update(m: Master, patch: Partial<Master>) {
@@ -46,6 +51,29 @@ export default function Dropdowns() {
       : await supabase.from('masters').insert({ kind, label: v, group: group.trim() || null, sort: 0 })
     if (r.error) toast.error(errMsg(r.error)); else { setLabel(''); refresh(); toast.success('Option added') }
   }
+  /** Load the official Rajasthan list: add missing offices, tidy matching old names, hide generic starter names. */
+  async function loadSro() {
+    setLoading(true)
+    try {
+      const inserts: { kind: MasterKind; label: string; group: string; sort: number }[] = []
+      for (const o of RAJASTHAN_SRO) {
+        const same = all.find((m) => sroKey(m.label) === sroKey(o.label))
+        if (!same) { inserts.push({ kind: 'sro', label: o.label, group: o.group, sort: 0 }); continue }
+        const patch: Partial<Master> = {}
+        if (!same.active) patch.active = true
+        if (!same.group) patch.group = o.group
+        if (OLD_STARTER_SRO.includes(same.label)) patch.label = o.label
+        if (Object.keys(patch).length) { const u = await supabase.from('masters').update(patch).eq('id', same.id); if (u.error) throw u.error }
+      }
+      if (inserts.length) { const i = await supabase.from('masters').insert(inserts); if (i.error) throw i.error }
+      const official = new Set(RAJASTHAN_SRO.map((o) => sroKey(o.label)))
+      const generic = all.filter((m) => m.active && OLD_STARTER_SRO.includes(m.label) && !official.has(sroKey(m.label))).map((m) => m.id)
+      if (generic.length) { const h = await supabase.from('masters').update({ active: false }).in('id', generic); if (h.error) throw h.error }
+      refresh()
+      toast.success(`Loaded Rajasthan SRO offices: ${inserts.length} added${generic.length ? `, ${generic.length} old generic names hidden` : ''}`)
+    } catch (e) { toast.error(errMsg(e)) } finally { setLoading(false) }
+  }
+
   async function remove(m: Master) {
     const ok = await ask({ title: `Remove “${m.label}”?`, message: 'It disappears from the list. Records that already use it keep it.', confirmLabel: 'Remove', tone: 'danger' })
     if (!ok) return
@@ -77,6 +105,16 @@ export default function Dropdowns() {
 
       <div className="min-w-0 space-y-3">
         <p className="px-1 text-sm text-ink-500">{HINT[kind]} Lists are sorted A–Z automatically.</p>
+        {kind === 'sro' && missingSro.length > 0 && (
+          <div className="card flex flex-wrap items-center gap-3 p-3 sm:flex-nowrap">
+            <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-700"><Landmark size={17} /></span>
+            <div className="min-w-0 flex-1 text-sm">
+              <div className="font-medium text-ink-900">Official Rajasthan SRO offices</div>
+              <div className="text-ink-500">{RAJASTHAN_SRO.length} full-time Sub-Registrar offices from the Registration &amp; Stamps Department · {missingSro.length} not in your list</div>
+            </div>
+            <Button variant="primary" loading={loading} onClick={loadSro}>Load {missingSro.length} offices</Button>
+          </div>
+        )}
         <form className="card flex flex-col gap-2 p-3 sm:flex-row" onSubmit={(e) => { e.preventDefault(); add() }}>
           <input className="input h-10 flex-1" placeholder="New option…" value={label} onChange={(e) => setLabel(e.target.value)} />
           {kind === 'issue' && (
@@ -97,7 +135,7 @@ export default function Dropdowns() {
           )}
           <div>
             {shown.map((m) => {
-              const header = kind === 'issue' && m.group !== lastGroup ? (m.group ?? 'Other') : null
+              const header = grouped && m.group !== lastGroup ? (m.group ?? 'Other') : null
               lastGroup = m.group
               return (
                 <div key={m.id}>

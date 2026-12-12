@@ -3,13 +3,16 @@
 import Anthropic from 'npm:@anthropic-ai/sdk'
 import { caller, cors, json } from '../_shared/auth.ts'
 
-// Default model per Anthropic guidance; set the AUTOFILL_MODEL secret (e.g. claude-haiku-5-5) to trade quality for cost.
-const MODEL = Deno.env.get('AUTOFILL_MODEL') || 'claude-opus-5-5'
+// Reading case papers is a focused extraction job, so a mid-size model is the default.
+// Change it any time with the AUTOFILL_MODEL secret: claude-haiku-5-5 (cheapest) or claude-opus-5-5 (most accurate).
+const MODEL = Deno.env.get('AUTOFILL_MODEL') || 'claude-sonnet-5-5'
+// Haiku has no server-side refusal fallback; the other current models accept the 'default' routing.
+const FALLBACK = MODEL.includes('haiku') ? {} : { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }
 const MAX_TOTAL_BYTES = 24 * 1024 * 1024
 const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 
-const str = { type: ['string', 'null'] }
-const num = { type: ['number', 'null'] }
+// Every field is a plain string ("" when absent): nullable/union types are capped at 16 per schema.
+const str = { type: 'string' }
 const person = (extra: Record<string, unknown> = {}) => ({
   type: 'object',
   additionalProperties: false,
@@ -18,45 +21,79 @@ const person = (extra: Record<string, unknown> = {}) => ({
 })
 
 const FIELDS = {
-  bank_name: str, branch_name: str, bank_case_no: str, loan_account_no: str, application_no: str,
-  borrower_name: str, loan_amount: num, deed_type: str,
+  bank_name: str, branch_name: str, bank_officer: str, bank_case_no: str, loan_account_no: str, application_no: str,
+  borrower_name: str, loan_amount: str, deed_type: str,
   owners: { type: 'array', items: person({ aadhaar_last4: str }) },
-  property_type: str, property_address: str, plot_khasra_no: str, area: num, area_unit: str,
+  property_type: str, property_address: str, plot_khasra_no: str, area: str, area_unit: str,
   village_ward: str, tehsil: str, district: str,
-  sro_name: str, execution_date: str, token_no: str,
-  document_no: str, book_no: str, volume_no: str, page_from: str, page_to: str,
-  registration_date: str, stamp_duty: num, registration_fee: num,
+  sro_name: str, execution_date: str, appointment_time: str, token_no: str,
   witness_1: person(), witness_2: person(),
   notes: str,
 }
 const SCHEMA = { type: 'object', additionalProperties: false, properties: FIELDS, required: Object.keys(FIELDS) }
+const NUMERIC = new Set(['loan_amount', 'area'])
+
+// Turn the model's "" back into null and numeric strings into numbers, so the app receives the same shape as before.
+function clean(v: unknown, key = ''): unknown {
+  if (Array.isArray(v)) return v.map((x) => clean(x)).filter((o) => o && Object.values(o as object).some((x) => x != null))
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clean(x, k)]))
+  if (typeof v !== 'string') return v ?? null
+  const t = v.trim()
+  if (!t || /^(null|n\/a|na|none|-|—)$/i.test(t)) return null
+  if (NUMERIC.has(key)) { const n = Number(t.replace(/[^\d.]/g, '')); return Number.isFinite(n) && n > 0 ? n : null }
+  return t
+}
 
 const SYSTEM = `You extract data from Indian property and mortgage documents (sale deeds, title deeds, sanction letters,
 REM / MODT / mortgage deeds, SRO registration receipts and endorsements, ID cards). Documents may be in Hindi, English or both.
 Rules:
-- Return only what the documents actually state. Use null for anything not present — never guess.
+- Return only what the documents actually state. Use an empty string "" for anything not present — never guess.
 - Write names and addresses in English (transliterate Hindi names, e.g. "रामेश्वर लाल" → "Rameshwar Lal").
 - Dates as YYYY-MM-DD. Amounts as plain numbers in rupees (no commas or symbols).
-- owners = the mortgagor(s) / property owner(s). borrower_name = the loan borrower (may equal an owner).
-- Registration details (document_no, book_no, volume_no, pages, registration_date, sro_name, fees) usually appear in the
-  Sub-Registrar endorsement / registration receipt.
-- aadhaar_last4: only the last 4 digits if an Aadhaar number is visible, otherwise null. Never return a full Aadhaar number.
+- bank_name = the lender (bank / NBFC / housing finance company), usually on the sanction letter letterhead or in the mortgage deed
+  ("in favour of ..."). branch_name = the lender's branch (city or locality). bank_officer = the branch manager / authorised
+  officer named or signing for the lender.
+- loan_account_no = loan account number (LAN); application_no = loan application / proposal number; bank_case_no = any other
+  bank reference or file number.
+- owners = the mortgagor(s) / property owner(s), each with father's or husband's name (S/o, W/o, D/o, पुत्र, पत्नी) and address.
+  borrower_name = the loan borrower (may equal an owner). Include co-owners and co-applicants who mortgage the property.
+- property_type: plot, house, flat, shop, agricultural land, etc. property_address = the full address of the mortgaged property.
+  plot_khasra_no = plot / house / khasra / survey number. area and area_unit as written (sq ft, sq yd, sq m, bigha, hectare...).
+  village_ward, tehsil, district = where the property lies.
+- sro_name = the Sub-Registrar office where the deed is (or will be) registered — usually the tehsil or city of the property.
+  execution_date and appointment_time (24-hour HH:MM) = the SRO appointment / execution slot, if a slip or letter gives one.
+- deed_type = the kind of deed being executed (mortgage deed, MODT / equitable mortgage, release deed, etc.).
+- witness_1, witness_2 = the witnesses named in the deed, if any.
+- When KNOWN OPTIONS are given below, and the document refers to one of them (even with different spelling, an abbreviation,
+  Hindi, or extra words like "Ltd" / "Branch" / "Sub Registrar"), return that option's exact text. Otherwise return the name
+  as the document gives it, in English.
+- aadhaar_last4: only the last 4 digits if an Aadhaar number is visible, otherwise "". Never return a full Aadhaar number.
 - Use "notes" for one short line about anything conflicting or unclear across documents.`
 
 interface InFile { name: string; media_type: string; data: string }
+type Known = Partial<Record<'banks' | 'branches' | 'sro_offices' | 'deed_types' | 'property_types' | 'area_units', string[]>>
+
+// The app's own list names, so answers line up with what the user already has.
+function knownText(k: Known) {
+  const part = (title: string, xs?: string[]) => (xs?.length ? `${title}:\n${xs.slice(0, 400).map((x) => `- ${String(x).slice(0, 120)}`).join('\n')}` : '')
+  const body = [part('Banks', k.banks), part('Branches (bank code: branch)', k.branches), part('SRO offices', k.sro_offices),
+    part('Deed types', k.deed_types), part('Property types', k.property_types), part('Area units', k.area_units)].filter(Boolean).join('\n\n')
+  return body ? `\n\nKNOWN OPTIONS (prefer these exact names when they match):\n\n${body}` : ''
+}
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
   const me = await caller(req)
   if (!me) return json({ error: 'Not signed in' }, 401)
 
-  const { data: settings } = await me.admin.from('settings').select('autofill_enabled').single()
-  if (!settings?.autofill_enabled) return json({ error: 'Auto-fill is switched off (Admin → Settings)' }, 403)
   if (!Deno.env.get('ANTHROPIC_API_KEY')) return json({ error: 'ANTHROPIC_API_KEY secret is not set' }, 500)
 
   let files: InFile[]
+  let known: Known = {}
   try {
-    files = ((await req.json()).files ?? []) as InFile[]
+    const body = await req.json()
+    files = (body.files ?? []) as InFile[]
+    known = (body.known ?? {}) as Known
   } catch {
     return json({ error: 'Invalid request' }, 400)
   }
@@ -74,7 +111,7 @@ Deno.serve(async (req) => {
       return json({ error: `Unsupported file type: ${f.name}` }, 400)
     }
   }
-  content.push({ type: 'text', text: `Extract the record fields from these ${files.length} document(s).` })
+  content.push({ type: 'text', text: `Extract the record fields from these ${files.length} document(s).${knownText(known)}` })
 
   try {
     const client = new Anthropic()
@@ -85,19 +122,18 @@ Deno.serve(async (req) => {
       messages: [{ role: 'user', content }],
       output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
       // On a safety decline, let the API retry on a suitable fallback model inside the same call.
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
+      ...FALLBACK,
     } as unknown as Anthropic.Beta.MessageCreateParamsNonStreaming)
 
     if (res.stop_reason === 'refusal') return json({ error: 'The AI declined to read these documents. Please fill in manually.' }, 422)
     if (res.stop_reason === 'max_tokens') return json({ error: 'Documents too long to read in one go — upload fewer pages.' }, 422)
     const text = res.content.find((b) => b.type === 'text')
     if (!text || text.type !== 'text') return json({ error: 'No result from AI' }, 502)
-    const fields = JSON.parse(text.text)
+    const fields = clean(JSON.parse(text.text))
     return json({ fields, model: res.model, usage: res.usage })
   } catch (e) {
     if (e instanceof Anthropic.RateLimitError) return json({ error: 'AI is busy — try again in a minute' }, 429)
-    if (e instanceof Anthropic.AuthenticationError) return json({ error: 'Anthropic API key is invalid' }, 500)
+    if (e instanceof Anthropic.AuthenticationError) return json({ error: 'The Anthropic API key is invalid or was revoked' }, 500)
     if (e instanceof Anthropic.BadRequestError) return json({ error: `AI request rejected: ${e.message}` }, 400)
     if (e instanceof Anthropic.APIError) return json({ error: `AI error ${e.status}: ${e.message}` }, 502)
     return json({ error: (e as Error).message }, 500)

@@ -17,12 +17,14 @@ import {
 import Timeline from '../components/record/Timeline'
 import DeedVersions from '../components/record/DeedVersions'
 import BillingBox from '../components/record/BillingBox'
-import { AutofillBanner, DOC_ACCEPT, DropOverlay, readDocuments, ReadingCard, UploadStart, usePageDrop, type Conflict } from '../components/record/autofill'
+import { AutofillBanner, DOC_ACCEPT, DropOverlay, readDocuments, ReadingCard, UploadStart, usePageDrop, type Conflict, type NewItem } from '../components/record/autofill'
+import { bankTypeOf, makeShortCode } from '../components/admin/BankImport'
+import { useQueryClient } from '@tanstack/react-query'
 
 const EMPTY: Partial<Execution> = { status: 'scheduled', priority: 'normal', owners: [{ name: '' }], witness_1: {}, witness_2: {}, checklist: [], issue_ids: [], issue_open: false, custom: {} }
 const FLOW: Status[] = ['scheduled', 'in_progress', 'executed', 'completed', 'delivered']
 type Key = 'bank' | 'people' | 'property' | 'sro' | 'witness' | 'check' | 'issue' | 'extra' | 'deed' | 'billing'
-type Result = { filled: number; conflicts: Conflict[]; notes?: string | null; files: number }
+type Result = { filled: number; conflicts: Conflict[]; newItems: NewItem[]; notes?: string | null; files: number }
 
 const checklistFor = (items: string[] | undefined) => (items?.length ? items : DEFAULT_CHECKLIST).map((item) => ({ item, done: false }))
 
@@ -33,6 +35,7 @@ export default function ExecutionPage() {
   const nav = useNavigate()
   const { profile, role, isRealAdmin, viewAs } = useAuth()
   const isAdmin = role === 'admin'
+  const qc = useQueryClient()
   const L = useLookups()
   const q = useExecution(id)
   const save = useSaveExecution()
@@ -141,7 +144,7 @@ export default function ExecutionPage() {
     try {
       const r = await readDocuments(fs, L, draftRef.current)
       applyFill(r.fill)
-      setResult({ filled: Object.keys(r.fill).length, conflicts: r.conflicts, notes: r.notes, files: fs.length })
+      setResult({ filled: Object.keys(r.fill).length, conflicts: r.conflicts, newItems: r.newItems, notes: r.notes, files: fs.length })
       setDocCount((n) => n + fs.length)
       setReading(null)
       setStage('form')
@@ -150,6 +153,38 @@ export default function ExecutionPage() {
     }
   }
   const dragging = usePageDrop(startRead, !reading)
+
+  /** Add a bank / branch / list option the documents named, then fill the field with it. */
+  async function addNew(n: NewItem) {
+    const name = n.value.trim()
+    let id: string | undefined
+    if (n.kind === 'bank') {
+      const taken = new Set(L.banks.map((b) => b.short_code.toUpperCase()))
+      const r = await supabase.from('banks').insert({ name, short_code: makeShortCode(name, taken), type: bankTypeOf('', name),
+        default_fee: 0, checklist: [], mis_columns: [], active: true, sort: 0 }).select('id').single()
+      if (r.error) return void toast.error(errMsg(r.error))
+      id = r.data.id
+      await qc.invalidateQueries({ queryKey: ['banks'] })
+    } else if (n.kind === 'branch') {
+      const bankId = draftRef.current.bank_id
+      if (!bankId) return void toast.error('Choose the bank first')
+      const r = await supabase.from('bank_branches').insert({ bank_id: bankId, name, city: draftRef.current.district ?? null, active: true }).select('id').single()
+      if (r.error) return void toast.error(errMsg(r.error))
+      id = r.data.id
+      await qc.invalidateQueries({ queryKey: ['branches'] })
+    } else {
+      const hidden = L.kind(n.kind, true).find((m) => m.label.toLowerCase() === name.toLowerCase())
+      const r = hidden
+        ? await supabase.from('masters').update({ active: true }).eq('id', hidden.id).select('id').single()
+        : await supabase.from('masters').insert({ kind: n.kind, label: name, sort: 0 }).select('id').single()
+      if (r.error) return void toast.error(errMsg(r.error))
+      id = r.data.id
+      await qc.invalidateQueries({ queryKey: ['masters'] })
+    }
+    applyFill({ [n.field]: id } as Partial<Execution>)
+    setResult((x) => (x ? { ...x, newItems: x.newItems.filter((i) => i.kind !== n.kind) } : x))
+    toast.success(`Added “${name}” and filled it in`)
+  }
 
   function takeConflict(c: Conflict) {
     applyFill({ [c.key]: c.value } as Partial<Execution>)
@@ -292,7 +327,7 @@ export default function ExecutionPage() {
         <div className="min-w-0 space-y-3">
           {reading && <ReadingCard compact files={reading.files} error={reading.error} onRetry={() => startRead(reading.files)} onCancel={() => setReading(null)} />}
           {result && !reading && (
-            <AutofillBanner {...result} L={L} onUse={takeConflict} onUseAll={() => result.conflicts.forEach(takeConflict)} onDismiss={() => setResult(null)} onMore={pickFiles} />
+            <AutofillBanner {...result} L={L} canAdd={isAdmin} onAdd={addNew} onUse={takeConflict} onUseAll={() => result.conflicts.forEach(takeConflict)} onDismiss={() => setResult(null)} onMore={pickFiles} />
           )}
 
           <div className="flex items-center justify-between px-1 pt-1">
