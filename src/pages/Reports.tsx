@@ -32,7 +32,7 @@ export default function Reports() {
     { key: 'tat', label: 'Turnaround', icon: Clock3 },
     { key: 'employees', label: 'Employees', icon: Users },
     ...(isAdmin ? [{ key: 'billing' as Tab, label: 'Billing', icon: IndianRupee }] : []),
-    { key: 'issues', label: 'Issues', icon: AlertTriangle },
+    { key: 'issues', label: 'Holds', icon: AlertTriangle },
   ]
 
   if (isLoading) return <Spinner />
@@ -51,11 +51,11 @@ export default function Reports() {
       </div>
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       <div key={tab} className="animate-fade-up">
-        {tab === 'mis' && <Mis list={list} bank={bank} period={period} />}
-        {tab === 'tat' && <Tat list={list} period={period} />}
-        {tab === 'employees' && <Employees list={list} period={period} />}
-        {tab === 'billing' && isAdmin && <BillingReport list={list} billing={billing} period={period} />}
-        {tab === 'issues' && <Issues list={list} period={period} />}
+        {tab === 'mis' && Mis({ list, bank, period })}
+        {tab === 'tat' && Tat({ list, period })}
+        {tab === 'employees' && Employees({ list, period })}
+        {tab === 'billing' && isAdmin && BillingReport({ list, billing, period })}
+        {tab === 'issues' && Issues({ list, period })}
       </div>
     </div>
   )
@@ -125,7 +125,7 @@ export default function Reports() {
       const es = list.filter((e) => e.assigned_to === p.id)
       return [p.full_name, es.length, ...STATUSES.map((s) => es.filter((e) => e.status === s.key).length), es.filter((e) => e.issue_open).length]
     })
-    const head = ['Employee', 'Total', ...STATUSES.map((s) => s.label), 'Open issues']
+    const head = ['Employee', 'Total', ...STATUSES.map((s) => s.label), 'Open holds']
     return <Table title="Work per employee" head={head} rows={rows} pdf={() => tablePdf(`Employee report ${period}`, head, rows, L)} />
   }
 
@@ -137,8 +137,9 @@ export default function Reports() {
       const billed = es.filter((e) => billing[e.id]?.billed)
       const paid = billed.filter((e) => billing[e.id]?.payment_received)
       const billedAmt = billed.reduce((s, e) => s + amt(e), 0)
-      const received = paid.reduce((s, e) => s + Number(billing[e.id]?.amount_received ?? amt(e)), 0)
-      return [b.name, es.length, es.length - billed.length, billed.length, paid.length, fmtMoney(billedAmt), fmtMoney(received), fmtMoney(billedAmt - received)]
+      // part payments count too, even before the bill is marked as fully paid
+      const received = billed.reduce((s, e) => s + Number(billing[e.id]?.amount_received ?? (billing[e.id]?.payment_received ? amt(e) : 0)), 0)
+      return [b.name, es.length, es.length - billed.length, billed.length, paid.length, fmtMoney(billedAmt), fmtMoney(received), fmtMoney(Math.max(0, billedAmt - received))]
     })
     const head = ['Bank', 'Executed', 'Not billed', 'Billed', 'Paid', 'Billed amount', 'Received', 'Outstanding']
     const unbilled = done.filter((e) => !billing[e.id]?.billed)
@@ -149,7 +150,7 @@ export default function Reports() {
           <h3 className="text-[15px] font-semibold">Not yet billed ({unbilled.length})</h3>
           <Button size="sm" onClick={() => downloadXlsx(`Not-billed-${today()}.xlsx`, [{ name: 'Not billed', rows: toRows(unbilled, ['ref_no', 'bank', 'branch', 'loan_account_no', 'borrower_name', 'execution_date', 'document_no', 'status'], L) }])}><Download size={13} /> Excel</Button>
         </div>
-        <p className="text-xs text-ink-400">Tip: in the Ledger use the “Not billed” quick filter, then open each record's Billing section.</p>
+        <p className="text-[13px] text-ink-500">To bill them, choose “Not billed” in the Ledger and open each record's Billing section.</p>
       </div>
     )
   }
@@ -167,8 +168,8 @@ export default function Reports() {
     const r2 = [...bySro.entries()].sort((a, b) => b[1] - a[1]).slice(0, 30).map(([k, n]) => [k, n])
     return (
       <div className="space-y-4">
-        <Table title={`Open issues (${open.length} records on hold)`} head={['Issue', 'Group', 'Records']} rows={r1} pdf={() => tablePdf(`Open issues ${period}`, ['Issue', 'Group', 'Records'], r1, L, false)} />
-        <Table title="Issue × SRO (top 30)" head={['Issue @ SRO', 'Records']} rows={r2} />
+        <Table title={`Hold reasons (${open.length} records on hold)`} head={['Reason', 'Group', 'Records']} rows={r1} pdf={() => tablePdf(`Hold reasons ${period}`, ['Reason', 'Group', 'Records'], r1, L, false)} />
+        <Table title="Hold reasons by SRO office (top 30)" head={['Reason @ SRO', 'Records']} rows={r2} />
       </div>
     )
   }

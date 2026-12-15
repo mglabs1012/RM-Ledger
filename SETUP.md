@@ -37,11 +37,15 @@ Follow these steps once. Everything uses free plans except the optional AI auto-
    ```powershell
    npx supabase secrets set ANTHROPIC_API_KEY=sk-ant-...
    ```
-   Auto-fill uses `claude-opus-5-5` by default. To make it much cheaper per document (with somewhat lower accuracy on hard scans), run:
+   Document reading uses `claude-haiku-5-5` with `high` effort by default, roughly 1 to 1.5 US cents for a 20-page case.
+   **Admin → Settings → Document reading** shows the real accuracy and cost, measured on your own saved records.
+   If the accuracy stays too low, try more effort first, and a bigger model only after that (about 20 times the cost):
    ```powershell
-   npx supabase secrets set AUTOFILL_MODEL=claude-haiku-5-5
+   npx supabase secrets set AUTOFILL_EFFORT=xhigh
    ```
-   Then switch it on in the app: **Admin → Settings → AI auto-fill**.
+   ```powershell
+   npx supabase secrets set AUTOFILL_MODEL=claude-sonnet-5-5
+   ```
 
 ## 3. Your admin login
 1. **Supabase → Authentication → Users → Add user → Create new user**:

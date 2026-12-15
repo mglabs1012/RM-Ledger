@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { refreshLists } from '../../lib/live'
 import { ArrowRight, Building2, Download, FileJson, FileSpreadsheet, GitBranch, RefreshCw, Upload } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useLookups } from '../../lib/api'
@@ -244,7 +245,7 @@ export default function BankImport({ open, onClose }: { open: boolean; onClose: 
         }
       }
 
-      qc.invalidateQueries({ queryKey: ['banks'] }); qc.invalidateQueries({ queryKey: ['branches'] })
+      refreshLists(qc, 'banks', 'branches')
       toast.success(`Imported ${nb.length} bank${nb.length === 1 ? '' : 's'} and ${fresh.length} branch${fresh.length === 1 ? '' : 'es'}${updated ? `, updated ${updated}` : ''}`)
       close()
     } catch (e) { toast.error(errMsg(e)); setBusy(false) }

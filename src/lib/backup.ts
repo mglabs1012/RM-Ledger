@@ -11,7 +11,7 @@ type Tables = Record<(typeof BACKUP_TABLES)[number], Record<string, unknown>[]>
 type Progress = (msg: string) => void
 
 async function readTable(t: string) {
-  return fetchAll<Record<string, unknown>>((a, b) => supabase.from(t).select('*').range(a, b))
+  return fetchAll<Record<string, unknown>>((a, b) => supabase.from(t).select('*').order(t === 'execution_billing' ? 'execution_id' : 'id').range(a, b))
 }
 
 /** Build the one-file backup: data.json (restorable) + ledger.xlsx (readable) + deeds/ (PDFs). */

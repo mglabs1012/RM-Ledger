@@ -12,21 +12,21 @@ type Variant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'danger-solid' | '
 type Size = 'xs' | 'sm' | 'md' | 'lg' | 'icon' | 'icon-sm'
 
 const VARIANTS: Record<Variant, string> = {
-  primary: 'bg-brand-600 text-white hover:bg-brand-700 hover:shadow-soft active:bg-brand-800',
-  secondary: 'border border-ink-300 bg-white text-ink-800 hover:bg-ink-50 hover:border-ink-400 active:bg-ink-100',
+  primary: 'bg-brand-600 text-white shadow-xs hover:bg-brand-700 active:bg-brand-800',
+  secondary: 'border border-ink-300 bg-white text-ink-800 shadow-xs hover:bg-ink-50 active:bg-ink-100',
   ghost: 'text-ink-700 hover:bg-ink-900/[0.06] active:bg-ink-900/10',
-  soft: 'bg-brand-100/70 text-brand-800 hover:bg-brand-100 hover:shadow-xs active:bg-brand-200/70',
+  soft: 'bg-brand-50 text-brand-700 hover:bg-brand-100 active:bg-brand-200/70',
   danger: 'border border-ink-300 bg-white text-red-700 hover:bg-red-50 hover:border-red-300',
   'danger-solid': 'bg-red-600 text-white hover:bg-red-700 hover:shadow-soft',
   dark: 'bg-ink-900 text-white hover:bg-ink-800',
 }
 const SIZES: Record<Size, string> = {
-  xs: 'h-7 gap-1 rounded-full px-2.5 text-xs',
-  sm: 'h-8 gap-1.5 rounded-full px-3.5 text-[13px]',
-  md: 'h-10 gap-2 rounded-full px-5 text-sm',
-  lg: 'h-12 gap-2 rounded-full px-7 text-[15px]',
-  icon: 'size-10 justify-center rounded-full',
-  'icon-sm': 'size-8 justify-center rounded-full',
+  xs: 'h-7 gap-1 rounded-lg px-2.5 text-xs',
+  sm: 'h-8 gap-1.5 rounded-lg px-3 text-[13px]',
+  md: 'h-10 gap-2 rounded-[10px] px-4 text-sm',
+  lg: 'h-12 gap-2 rounded-xl px-6 text-[15px]',
+  icon: 'size-10 justify-center rounded-[10px]',
+  'icon-sm': 'size-8 justify-center rounded-lg',
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size; loading?: boolean }>(
@@ -56,11 +56,11 @@ export function Field({ label, children, className, hint, required }: { label: R
 
 export function PageHeader({ title, subtitle, actions, icon: Icon }: { title: ReactNode; subtitle?: ReactNode; actions?: ReactNode; icon?: LucideIcon }) {
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+    <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="flex min-w-0 items-center gap-3">
         {Icon && <IconTile icon={Icon} />}
         <div className="min-w-0">
-          <h1 className="truncate text-[22px] font-semibold leading-tight sm:text-[26px]">{title}</h1>
+          <h1 className="truncate text-[22px] font-semibold leading-tight sm:text-2xl">{title}</h1>
           {subtitle && <p className="mt-1 text-sm text-ink-500">{subtitle}</p>}
         </div>
       </div>
@@ -116,7 +116,7 @@ export function Badge({ children, tone = 'ink', className }: { children: ReactNo
 
 /** Material filter chip. */
 export function Chip({ active, onClick, children, count, tone = 'brand' }: { active?: boolean; onClick?: () => void; children: ReactNode; count?: number; tone?: 'brand' | 'red' | 'amber' | 'slate' }) {
-  const on = { brand: 'bg-brand-100 text-brand-900', slate: 'bg-brand-100 text-brand-900', red: 'bg-red-100 text-red-900', amber: 'bg-amber-100 text-amber-900' }[tone]
+  const on = { brand: 'bg-brand-50 text-brand-700 ring-1 ring-inset ring-brand-200', slate: 'bg-ink-900 text-white', red: 'bg-red-50 text-red-700 ring-1 ring-inset ring-red-200', amber: 'bg-amber-50 text-amber-800 ring-1 ring-inset ring-amber-200' }[tone]
   return (
     <button type="button" onClick={onClick}
       className={cn('inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-[13px] font-medium transition-colors duration-150',
@@ -128,13 +128,13 @@ export function Chip({ active, onClick, children, count, tone = 'brand' }: { act
   )
 }
 
-const AVATAR_COLORS = ['#1a73e8', '#188038', '#d93025', '#e37400', '#9334e6', '#007b83', '#c5221f', '#185abc', '#b06000', '#5f6368']
+const AVATAR_COLORS = [['#dde8ff', '#1c42b8'], ['#d3f8df', '#087443'], ['#fee4e2', '#b42318'], ['#fef0c7', '#93370d'], ['#ebe9fe', '#5925dc'], ['#cff9fe', '#0e7090'], ['#fce7f6', '#c11574'], ['#e6e9ee', '#364152']]
 export function Avatar({ name, size = 32 }: { name?: string | null; size?: number }) {
   const initials = (name ?? '?').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]?.toUpperCase()).join('') || '?'
   const h = [...(name ?? '')].reduce((a, c) => a + c.charCodeAt(0), 0) % AVATAR_COLORS.length
   return (
-    <span style={{ width: size, height: size, fontSize: size * 0.4, background: AVATAR_COLORS[h] }}
-      className="inline-flex shrink-0 items-center justify-center rounded-full font-medium text-white">
+    <span style={{ width: size, height: size, fontSize: size * 0.38, background: AVATAR_COLORS[h][0], color: AVATAR_COLORS[h][1] }}
+      className="inline-flex shrink-0 items-center justify-center rounded-full font-semibold">
       {initials}
     </span>
   )
@@ -149,13 +149,14 @@ export function StatCard({ label, value, icon: Icon, tone = 'brand', active, onC
 }) {
   return (
     <button type="button" onClick={onClick} title={hint}
-      className={cn('group flex min-w-0 flex-1 items-center gap-2.5 rounded-full px-2.5 py-2 text-left transition-colors duration-150',
-        active ? 'bg-brand-100 text-brand-900' : 'hover:bg-ink-900/[0.04]')}>
-      <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-full', TONE[tone])}><Icon size={16} /></span>
+      aria-pressed={active}
+      className={cn('group flex min-w-0 items-start justify-between gap-2 rounded-2xl border bg-white px-4 py-3.5 text-left outline-none transition-[border-color,box-shadow,background-color] duration-150 focus-visible:ring-2 focus-visible:ring-brand-600',
+        active ? 'border-brand-500 bg-brand-50/60 ring-1 ring-brand-500' : 'border-ink-200 shadow-xs hover:border-ink-300 hover:shadow-card')}>
       <span className="min-w-0">
-        <span className="block text-lg font-semibold leading-tight tabular-nums text-ink-900">{value}</span>
-        <span className={cn('block truncate text-[11.5px] leading-tight', active ? 'text-brand-800' : 'text-ink-500')}>{label}</span>
+        <span className={cn('block truncate text-[13px]', active ? 'text-brand-700' : 'text-ink-500')}>{label}</span>
+        <span className="mt-1.5 block text-[22px] font-semibold leading-none tabular-nums text-ink-900">{value}</span>
       </span>
+      <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-[10px]', TONE[tone])}><Icon size={16} /></span>
     </button>
   )
 }
@@ -163,7 +164,7 @@ export function StatCard({ label, value, icon: Icon, tone = 'brand', active, onC
 export function Empty({ children, icon: Icon = Inbox, title, action }: { children?: ReactNode; icon?: LucideIcon; title?: string; action?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-14 text-center animate-fade-in">
-      <div className="mb-3 flex size-14 items-center justify-center rounded-full bg-ink-100 text-ink-500"><Icon size={24} /></div>
+      <div className="mb-3 flex size-12 items-center justify-center rounded-2xl bg-ink-100 text-ink-500"><Icon size={22} /></div>
       {title && <div className="text-[15px] font-medium text-ink-900">{title}</div>}
       {children && <div className="mt-1 max-w-sm text-sm text-ink-500">{children}</div>}
       {action && <div className="mt-4">{action}</div>}
@@ -219,7 +220,7 @@ export function Section({ id, title, icon: Icon, summary, open, onToggle, tone, 
       <button type="button" onClick={onToggle} aria-expanded={open}
         className="group flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand-600 sm:px-5">
         {Icon && (
-          <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-full transition-colors duration-200',
+          <span className={cn('flex size-9 shrink-0 items-center justify-center rounded-[10px] transition-colors duration-200',
             tone === 'red' ? 'bg-red-50 text-red-700' : open ? 'bg-brand-50 text-brand-700' : 'bg-ink-100 text-ink-600')}>
             <Icon size={17} />
           </span>
@@ -268,9 +269,9 @@ export function Tabs<T extends string>({ tabs, value, onChange, className, size 
 
   return (
     <div ref={scroller} className={cn('no-scrollbar overflow-x-auto', className)}>
-      <div ref={track} className="relative inline-flex gap-0.5 rounded-full bg-ink-100 p-1">
+      <div ref={track} className="relative inline-flex gap-0.5 rounded-xl bg-ink-100 p-1">
         {pill && (
-          <span className="absolute inset-y-1 rounded-full bg-white shadow-soft transition-all duration-300 ease-fluid" style={{ left: pill.left, width: pill.width }} />
+          <span className="absolute inset-y-1 rounded-lg bg-white shadow-soft transition-all duration-300 ease-fluid" style={{ left: pill.left, width: pill.width }} />
         )}
         {tabs.map((t) => {
           const on = value === t.key
@@ -294,14 +295,14 @@ export function Segmented<T extends string>({ value, onChange, options, classNam
   value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; className?: string; tone?: (v: T) => string | undefined
 }) {
   return (
-    <div className={cn('flex h-10 rounded-full border border-ink-300 bg-white p-0.5', className)}>
+    <div className={cn('flex h-10 rounded-[10px] bg-ink-100 p-1', className)}>
       {options.map((o) => {
         const on = o.value === value
         return (
           <button key={o.value} type="button" onClick={() => onChange(o.value)}
-            className={cn('flex flex-1 items-center justify-center gap-1 rounded-full px-2 text-[13px] font-medium transition-all duration-150',
-              on ? (tone?.(o.value) ?? 'bg-brand-100 text-brand-900') : 'text-ink-600 hover:bg-ink-50')}>
-            {on && <Check size={13} strokeWidth={2.6} className="animate-pop" />}{o.label}
+            className={cn('flex flex-1 items-center justify-center gap-1 rounded-[7px] px-2 text-[13px] font-medium transition-all duration-150',
+              on ? cn('shadow-soft', tone?.(o.value) ?? 'bg-white text-ink-900') : 'text-ink-500 hover:text-ink-800')}>
+            {o.label}
           </button>
         )
       })}
@@ -352,7 +353,7 @@ function useDismiss(refs: RefObject<HTMLElement | null>[], open: boolean, close:
   }, [open])
 }
 
-const SURFACE = 'z-[80] flex flex-col overflow-hidden rounded-2xl border border-ink-200 bg-white shadow-pop animate-scale-in'
+const SURFACE = 'z-[80] flex flex-col overflow-hidden rounded-[14px] border border-ink-200 bg-white shadow-pop animate-scale-in'
 
 /** A floating panel anchored to its trigger. Renders in a portal so it is never clipped. */
 export function Popover({ trigger, children, width = 260, align = 'end', maxH = 480, className }: {
@@ -456,8 +457,8 @@ export function Select({ value, onChange, options, placeholder = 'Select…', se
     <>
       <button ref={btn} type="button" disabled={disabled} onClick={() => setOpen((o) => !o)} onKeyDown={onKey} title={title}
         aria-haspopup="listbox" aria-expanded={open}
-        className={cn('input flex items-center gap-2 text-left', size === 'sm' ? 'h-8 rounded-full px-3 py-0 text-[13px]' : 'h-10',
-          open && 'border-brand-600 ring-1 ring-brand-600', suggested && 'suggested',
+        className={cn('input flex items-center gap-2 text-left', size === 'sm' ? 'h-8 rounded-lg px-2.5 py-0 text-[13px]' : 'h-10',
+          open && 'border-brand-500 ring-[3px] ring-brand-500/15', suggested && 'suggested',
           dark && 'border-white/15 bg-white/10 text-white hover:border-white/30 focus:border-white/40 focus:ring-0', className)}>
         {Icon && <Icon size={size === 'sm' ? 14 : 16} className="shrink-0 text-ink-500" />}
         {prefix}
@@ -476,7 +477,7 @@ export function Select({ value, onChange, options, placeholder = 'Select…', se
             <div className="relative border-b border-ink-200 p-2">
               <Search size={15} className="pointer-events-none absolute left-5 top-1/2 -translate-y-1/2 text-ink-400" />
               <input autoFocus value={q} onChange={(e) => { setQ(e.target.value); setActive(0) }} onKeyDown={onKey}
-                placeholder={onCreate ? 'Search or type a new name…' : 'Search…'} className="h-9 w-full rounded-full bg-ink-100 pl-9 pr-3 text-sm outline-none placeholder:text-ink-400 focus:bg-ink-200/60" />
+                placeholder={onCreate ? 'Search or type a new name…' : 'Search…'} className="h-9 w-full rounded-lg bg-ink-100 pl-9 pr-3 text-sm outline-none placeholder:text-ink-400" />
             </div>
           )}
           <div ref={list} className="overflow-y-auto overscroll-contain py-1.5" tabIndex={-1} onKeyDown={onKey}>
@@ -486,7 +487,7 @@ export function Select({ value, onChange, options, placeholder = 'Select…', se
               const sel = o.value === (value ?? '')
               return (
                 <div key={o.value + i}>
-                  {header && <div className="overline px-4 pb-1 pt-3">{header}</div>}
+                  {header && <div className="eyebrow px-4 pb-1 pt-3">{header}</div>}
                   <button type="button" data-i={i} role="option" aria-selected={sel} onMouseEnter={() => setActive(i)} onClick={() => choose(o.value)}
                     className={cn('flex w-full items-center gap-2 px-4 py-2 text-left text-sm transition-colors duration-75',
                       i === active ? 'bg-ink-100' : '', sel ? 'text-brand-700' : 'text-ink-800')}>
@@ -562,8 +563,8 @@ export function DatePicker({ value, onChange, placeholder = 'Pick a date', clear
   return (
     <>
       <button ref={btn} type="button" disabled={disabled} onClick={() => setOpen((o) => !o)} onKeyDown={onKey}
-        className={cn('input flex items-center gap-2 text-left', size === 'sm' ? 'h-8 rounded-full px-3 py-0 text-[13px]' : 'h-10',
-          open && 'border-brand-600 ring-1 ring-brand-600', suggested && 'suggested', className)}>
+        className={cn('input flex items-center gap-2 text-left', size === 'sm' ? 'h-8 rounded-lg px-2.5 py-0 text-[13px]' : 'h-10',
+          open && 'border-brand-500 ring-[3px] ring-brand-500/15', suggested && 'suggested', className)}>
         <CalendarDays size={size === 'sm' ? 14 : 16} className={cn('shrink-0', value ? 'text-brand-600' : 'text-ink-500')} />
         <span className={cn('min-w-0 flex-1 truncate', value ? 'text-ink-900' : 'text-ink-400')}>{value ? niceDate(value) : placeholder}</span>
         {clearable && value && !disabled && (
@@ -751,18 +752,18 @@ export function Modal({ open, onClose, title, description, icon, children, wide,
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-6">
       <div className={cn('absolute inset-0 bg-ink-900/40 transition-opacity duration-200', show ? 'opacity-100' : 'opacity-0')} onMouseDown={onClose} />
       <div role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}
-        className={cn('relative flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-[28px] bg-white shadow-lift',
-          'transition-all duration-250 ease-fluid sm:max-h-[88vh] sm:rounded-[28px]', w,
+        className={cn('relative flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-[20px] bg-white shadow-lift',
+          'transition-all duration-250 ease-fluid sm:max-h-[88vh] sm:rounded-[20px]', w,
           show ? 'translate-y-0 opacity-100 sm:scale-100' : 'translate-y-8 opacity-0 sm:translate-y-0 sm:scale-95')}>
         <div className="mx-auto mt-2.5 h-1 w-9 rounded-full bg-ink-300 sm:hidden" />
         <div className="flex items-start gap-3.5 px-6 pb-3 pt-5">
           {icon && (
-            <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-full', tone === 'danger' ? 'bg-red-50 text-red-700' : 'bg-brand-50 text-brand-700')}>
+            <span className={cn('flex size-10 shrink-0 items-center justify-center rounded-xl', tone === 'danger' ? 'bg-red-50 text-red-700' : 'bg-brand-50 text-brand-700')}>
               {(() => { const I = icon; return <I size={19} /> })()}
             </span>
           )}
           <div className="min-w-0 flex-1 pt-0.5">
-            <h3 className="text-lg font-medium leading-snug">{title}</h3>
+            <h3 className="text-[17px] font-semibold leading-snug">{title}</h3>
             {description && <p className="mt-1 text-sm text-ink-500">{description}</p>}
           </div>
           <button type="button" onClick={onClose} aria-label="Close"
@@ -810,8 +811,25 @@ export function ConfirmHost() {
 
 /* ═════════════════════════ misc ═════════════════════════ */
 export function errMsg(e: unknown) {
-  if (e && typeof e === 'object' && 'message' in e) return String((e as { message: string }).message)
+  const m = e && typeof e === 'object' && 'message' in e ? String((e as { message: string }).message) : ''
+  // the browser's own words for "no connection", and the database's for "not allowed"
+  if (/failed to fetch|networkerror|load failed/i.test(m)) return 'No connection to the server. Check the internet and try again.'
+  if (/row-level security|permission denied/i.test(m)) return 'You do not have permission to do this.'
+  if (m) return m
   return String(e)
+}
+
+/** True while the screen matches, e.g. useMedia('(min-width: 768px)'). Lets a page draw only the layout in use. */
+export function useMedia(query: string) {
+  const [on, setOn] = useState(() => window.matchMedia(query).matches)
+  useEffect(() => {
+    const m = window.matchMedia(query)
+    const upd = () => setOn(m.matches)
+    upd()
+    m.addEventListener('change', upd)
+    return () => m.removeEventListener('change', upd)
+  }, [query])
+  return on
 }
 
 /** Renders children at the end of <body>, so fixed bars always stick to the screen. */

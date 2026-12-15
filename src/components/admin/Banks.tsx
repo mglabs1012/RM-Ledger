@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { refreshLists } from '../../lib/live'
 import { ArrowDown, ArrowUp, Building2, ChevronDown, Download, GitBranch, Mail, MapPin, Pencil, Phone, Plus, Search, Trash2, Upload, X } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useLookups } from '../../lib/api'
@@ -26,7 +27,7 @@ export default function Banks() {
   const [advanced, setAdvanced] = useState(false)
   const autoCode = (name: string) => makeShortCode(name, new Set(L.banks.filter((b) => b.id !== bank?.id).map((b) => b.short_code)))
   const editBank = (b: Partial<Bank>) => { setCodeTouched(!!b.id); setAdvanced(false); setBank(b) }
-  const refresh = () => { qc.invalidateQueries({ queryKey: ['banks'] }); qc.invalidateQueries({ queryKey: ['branches'] }) }
+  const refresh = () => { refreshLists(qc, 'banks', 'branches') }
   const toggle = (id: string) => setOpen((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
 
   const s = q.trim().toLowerCase()
@@ -112,7 +113,7 @@ export default function Banks() {
                   </span>
                 </button>
                 <div className="flex items-center gap-1.5">
-                  <Button size="sm" variant="ghost" className="hidden sm:inline-flex" onClick={() => { setOpen((x) => new Set(x).add(b.id)); setBranch({ ...blankBranch, bank_id: b.id }) }}><Plus size={14} /> Branch</Button>
+                  <Button size="sm" variant="ghost" className="max-sm:hidden" onClick={() => { setOpen((x) => new Set(x).add(b.id)); setBranch({ ...blankBranch, bank_id: b.id }) }}><Plus size={14} /> Branch</Button>
                   <Button size="icon-sm" variant="ghost" title="Edit bank" onClick={() => editBank({ ...b })}><Pencil size={15} /></Button>
                   <Button size="icon-sm" variant="ghost" title={isOpen ? 'Collapse' : 'Expand'} onClick={() => toggle(b.id)}>
                     <ChevronDown size={17} className={cn('transition-transform duration-300 ease-fluid', isOpen && 'rotate-180')} />

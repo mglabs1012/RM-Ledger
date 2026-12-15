@@ -6,6 +6,7 @@ import { deleteDeed, openDeed, uploadDeed, useDeeds, type Lookups } from '../../
 import { useAuth } from '../../lib/auth'
 import { cn, fmtDateTime, fmtMoney } from '../../lib/format'
 import type { Execution } from '../../lib/types'
+import { isPdf } from '../../lib/paperPages'
 import { readDeed } from './autofill'
 import { ask, Badge, Button, DropZone, errMsg, Select } from '../ui'
 
@@ -21,27 +22,27 @@ export default function DeedVersions({ executionId, L, onRead }: { executionId?:
 
   async function upload(f: File | undefined) {
     if (!f || !executionId) return
-    if (f.type && f.type !== 'application/pdf') return toast.error('Only PDF files can be uploaded as the final deed')
+    if (!isPdf(f)) return toast.error('Only PDF files can be uploaded as the final deed')
     setBusy(true)
     try {
-      await uploadDeed(executionId, f, reason || defaultReason, null)
+      await uploadDeed(executionId, f, reason || defaultReason)
       setReason('')
       qc.invalidateQueries({ queryKey: ['deeds', executionId] })
       qc.invalidateQueries({ queryKey: ['deed-flags'] })
-    } catch (e) { setBusy(false); return void toast.error(errMsg(e)) }
+    } catch (e) { setBusy(false); return void toast.error('Deed not uploaded', { description: errMsg(e) }) }
     setBusy(false)
     if (!onRead) return void toast.success('Final deed uploaded')
     // read stamp duty, registration fee and registration details from the deed for billing
-    const id = toast.loading('Deed uploaded · reading fees for billing…')
+    const id = toast.loading('Deed uploaded', { description: 'Reading the fees for billing…' })
     setReading(true)
     try {
-      const v = await readDeed(f, L)
+      const v = await readDeed(f, L, (s) => toast.loading('Deed uploaded', { id, description: s.phase === 'prepare' ? `Preparing page ${Math.min(s.done + 1, s.total)} of ${s.total}…` : 'Reading the fees for billing…' }))
       if (Object.keys(v).length) {
         onRead(v)
         const fees = [v.stamp_duty && `stamp duty ${fmtMoney(v.stamp_duty)}`, v.registration_fee && `registration fee ${fmtMoney(v.registration_fee)}`].filter(Boolean).join(', ')
-        toast.success(fees ? `Read from the deed: ${fees}. Save the record to keep it.` : 'Read registration details from the deed. Save the record to keep them.', { id })
-      } else toast.success('Deed uploaded. No fees found in it — enter billing by hand.', { id })
-    } catch { toast.success('Deed uploaded. Fees could not be read — enter billing by hand.', { id }) }
+        toast.success(fees ? 'Fees read from the deed' : 'Registration details read from the deed', { id, duration: 8000, description: `${fees ? fees + '. ' : ''}Check them, then save the record.` })
+      } else toast.success('Deed uploaded', { id, description: 'No fees were found in it. Enter them by hand.' })
+    } catch (e) { toast.warning('Deed uploaded, but not read', { id, duration: 8000, description: `${errMsg(e)} Enter the fees by hand.` }) }
     setReading(false)
   }
 

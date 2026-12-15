@@ -4,33 +4,22 @@ import { callFunction } from '../../lib/supabase'
 import type { Lookups } from '../../lib/api'
 import { cn } from '../../lib/format'
 import { FEE_AMOUNTS, type Fees, type Execution, type Owner, type Witness } from '../../lib/types'
+import { isPaper, MAX_FILE_MB, MAX_FILES, preparePapers } from '../../lib/paperPages'
 import { Button, Collapse, DropZone, Portal, ProgressBar } from '../ui'
 
 /* ───────────────────────── reading ───────────────────────── */
-type Extracted = Record<string, unknown> & { owners?: Owner[]; witness_1?: Witness; witness_2?: Witness; notes?: string | null }
+type Extracted = Record<string, unknown> & { owners?: Owner[]; witness_1?: Witness; witness_2?: Witness; notes?: string | null; check_fields?: string[] }
+/** What one reading used, kept with the record's history so accuracy and cost can be measured. */
+export type ReadStats = { pages: number; model?: string; effort?: string; looks?: number; usage?: { input: number; output: number; cache_write: number; cache_read: number } }
+type Reply<T> = { fields?: T } & Omit<ReadStats, 'pages'>
+/** Where a reading is: preparing page 3 of 12, or waiting for the reader. */
+export type ReadState = { phase: 'prepare' | 'read'; done: number; total: number }
 export type Conflict = { key: keyof Execution; value: unknown }
 /** A bank, branch or list option named in the documents that isn't in your lists yet. */
 export type NewItem = { kind: 'bank' | 'branch' | 'sro' | 'deed_type' | 'property_type'; value: string; field: keyof Execution }
-export type ReadResult = { fill: Partial<Execution>; conflicts: Conflict[]; newItems: NewItem[]; notes?: string | null }
+export type ReadResult = { fill: Partial<Execution>; conflicts: Conflict[]; newItems: NewItem[]; notes?: string | null; unsure: string[] }
 
 export const DOC_ACCEPT = 'application/pdf,image/*'
-const MAX_FILES = 12
-
-/** Compress photos in the browser so uploads stay small; PDFs pass through. */
-async function toPayload(file: File): Promise<{ name: string; media_type: string; data: string }> {
-  if (file.type.startsWith('image/')) {
-    const bmp = await createImageBitmap(file)
-    const scale = Math.min(1, 2000 / Math.max(bmp.width, bmp.height))
-    const c = document.createElement('canvas')
-    c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale)
-    c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height)
-    return { name: file.name, media_type: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.82).split(',')[1] }
-  }
-  const buf = new Uint8Array(await file.arrayBuffer())
-  let bin = ''
-  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000))
-  return { name: file.name, media_type: file.type || 'application/pdf', data: btoa(bin) }
-}
 
 const norm = (v: unknown) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '')
 // Words that don't tell two offices / banks apart.
@@ -65,6 +54,15 @@ const fuzzy = (list: { id: string; label: string }[], q: unknown) => {
 // Short names banks often go by in documents.
 const BANK_ALIAS: Record<string, string> = { sbi: 'state bank of india', pnb: 'punjab national bank', bob: 'bank of baroda', boi: 'bank of india',
   ubi: 'union bank of india', cbi: 'central bank of india' }
+/** A wrong date from a paper must never stop the record from saving. */
+const realDate = (v: unknown) => {
+  const t = String(v ?? '').trim()
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(t)) return null
+  const d = new Date(t + 'T00:00:00Z')
+  return !isNaN(+d) && d.toISOString().startsWith(t) && d.getUTCFullYear() > 1950 && d.getUTCFullYear() < 2100 ? t : null
+}
+const mobile = (v: unknown) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : d || undefined }
+const last4 = (v: unknown) => { const d = String(v ?? '').replace(/\D/g, ''); return d.length >= 4 ? d.slice(-4) : undefined }
 const blank = (v: unknown) => v == null || v === '' || (Array.isArray(v) && v.length === 0)
 const clean = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v != null && v !== '')) as T
 
@@ -93,7 +91,8 @@ export function mapExtracted(x: Extracted, L: Lookups, current: Partial<Executio
   put('branch_id', branchId)
   if (!current.branch_id && !branchId && branchName) newItems.push({ kind: 'branch', value: branchName, field: 'branch_id' })
   for (const k of ['bank_case_no', 'loan_account_no', 'application_no', 'borrower_name', 'property_address', 'plot_khasra_no',
-    'village_ward', 'tehsil', 'district', 'execution_date'] as const) put(k, s(k))
+    'village_ward', 'tehsil', 'district'] as const) put(k, s(k))
+  put('execution_date', realDate(x.execution_date))
   for (const k of ['loan_amount', 'area'] as const) put(k, n(k))
   put('area_unit', L.kind('area_unit').find((m) => norm(m.label) === norm(x.area_unit))?.label ?? s('area_unit'))
   const list = (kind: 'sro' | 'deed_type' | 'property_type', src: string, field: keyof Execution) => {
@@ -111,20 +110,31 @@ export function mapExtracted(x: Extracted, L: Lookups, current: Partial<Executio
   list('property_type', 'property_type', 'property_type_id')
   put('bank_officer', s('bank_officer'))
 
-  const owners = (x.owners ?? []).filter((o) => o?.name).map(clean)
+  const owners = (x.owners ?? []).filter((o) => o?.name).map((o) => clean({ ...o, mobile: mobile(o.mobile), aadhaar_last4: last4(o.aadhaar_last4) }))
   if (owners.length && !(current.owners ?? []).some((o) => o.name)) fill.owners = owners as Owner[]
   for (const w of ['witness_1', 'witness_2'] as const) {
     // the reader calls it father_or_husband (same as owners); the record stores father_name
     const v = x[w] as (Witness & { father_or_husband?: string | null }) | undefined
     if (!v?.name || current[w]?.name) continue
     const father = v.father_or_husband ?? v.father_name
-    fill[w] = clean({ name: v.name, father_name: father && father !== v.address ? father : null, address: v.address, mobile: v.mobile }) as Witness
+    fill[w] = clean({ name: v.name, father_name: father && father !== v.address ? father : null, address: v.address, mobile: mobile(v.mobile) }) as Witness
   }
-  return { fill, conflicts, newItems, notes: x.notes }
+  // the reader's names for fields → the record's names
+  const unsure = [...new Set((x.check_fields ?? []).map((k) => READER_TO_FIELD[k] ?? k))].filter((k) => k in fill)
+  return { fill, conflicts, newItems, notes: x.notes, unsure }
+}
+const READER_TO_FIELD: Record<string, string> = { bank_name: 'bank_id', branch_name: 'branch_id', sro_name: 'sro_id', deed_type: 'deed_type_id', property_type: 'property_type_id' }
+
+/** The model answers within seconds, but big scans need time to be drawn and sent first. */
+async function callReader<T>(files: File[], extra: Record<string, unknown>, onState?: (s: ReadState) => void, signal?: AbortSignal) {
+  const papers = await preparePapers(files, (done, total) => onState?.({ phase: 'prepare', done, total }), signal)
+  onState?.({ phase: 'read', done: papers.pages.length, total: papers.pages.length })
+  const res = await callFunction<Reply<T>>('extract', { files: papers.pages, ...extra }, signal)
+  const stats: ReadStats = { pages: papers.pages.length, model: res?.model, effort: res?.effort, looks: res?.looks, usage: res?.usage }
+  return { fields: res?.fields, stats, papers }
 }
 
-export async function readDocuments(files: File[], L: Lookups, current: Partial<Execution>): Promise<ReadResult> {
-  const payload = await Promise.all(files.slice(0, MAX_FILES).map(toPayload))
+export async function readDocuments(files: File[], L: Lookups, current: () => Partial<Execution>, onState?: (s: ReadState) => void, signal?: AbortSignal): Promise<ReadResult & { stats: ReadStats }> {
   // Tell the reader what's already in the lists, so it answers with the exact names you use.
   const known = {
     banks: L.banks.filter((b) => b.active).map((b) => `${b.name} (${b.short_code})`),
@@ -134,15 +144,17 @@ export async function readDocuments(files: File[], L: Lookups, current: Partial<
     property_types: L.kind('property_type').map((m) => m.label),
     area_units: L.kind('area_unit').map((m) => m.label),
   }
-  const res = await callFunction<{ fields?: Extracted }>('extract', { files: payload, known })
-  if (!res?.fields) throw new Error('The document reader gave no answer. Try again, or fill in manually.')
-  return mapExtracted(res.fields, L, current)
+  const { fields, stats, papers } = await callReader<Extracted>(files, { known }, onState, signal)
+  if (!fields) throw new Error('The document reader gave no answer. Try again, or fill in manually.')
+  // compared with the form as it is now, so anything typed while reading is kept
+  const r = mapExtracted(fields, L, current())
+  if (papers.skipped) r.notes = [`${papers.skipped} middle pages of ${papers.pageCount} were not read (too many pages).`, r.notes].filter(Boolean).join(' ')
+  return { ...r, stats }
 }
 
 /** Read the executed deed: fees for billing plus registration details. Only non-empty values come back. */
-export async function readDeed(file: File, L: Lookups): Promise<Partial<Execution>> {
-  const res = await callFunction<{ fields?: Record<string, unknown> }>('extract', { files: [await toPayload(file)], mode: 'deed' })
-  const f = res?.fields
+export async function readDeed(file: File, L: Lookups, onState?: (s: ReadState) => void): Promise<Partial<Execution>> {
+  const { fields: f } = await callReader<Record<string, unknown>>([file], { mode: 'deed' }, onState)
   if (!f) throw new Error('The deed could not be read')
   const out: Partial<Execution> = {}
   const num = (v: unknown) => (typeof v === 'number' && v > 0 ? v : null)
@@ -151,12 +163,15 @@ export async function readDeed(file: File, L: Lookups): Promise<Partial<Executio
   const fees: Fees = {}
   for (const [k] of FEE_AMOUNTS) { const v = num(f[k]); if (v != null) fees[k] = v }
   if (num(f.total)) fees.total = num(f.total)
-  for (const k of ['receipt_no', 'receipt_date', 'grn_no'] as const) { const v = str(f[k]); if (v) fees[k] = v }
+  for (const k of ['receipt_no', 'grn_no'] as const) { const v = str(f[k]); if (v) fees[k] = v }
+  const receiptDate = realDate(f.receipt_date)
+  if (receiptDate) fees.receipt_date = receiptDate
   if (Object.keys(fees).length) out.fees = fees
   // keep the summary columns used by reports in step
   put('stamp_duty', num((Number(fees.stamp_duty) || 0) + (Number(fees.surcharge) || 0)))
   put('registration_fee', num(fees.registration_fee))
-  for (const k of ['document_no', 'book_no', 'volume_no', 'page_from', 'page_to', 'registration_date'] as const) put(k, str(f[k]))
+  for (const k of ['document_no', 'book_no', 'volume_no', 'page_from', 'page_to'] as const) put(k, str(f[k]))
+  put('registration_date', realDate(f.registration_date))
   const sro = fuzzy(L.kind('sro'), f.sro_name)
   if (sro) put('sro_id', sro)
   return out
@@ -181,20 +196,27 @@ export function showValue(k: string, v: unknown, L: Lookups) {
 }
 
 /* ───────────────────────── UI: reading progress ───────────────────────── */
-const STEPS = ['Preparing files', 'Reading every page', 'Picking out names, numbers and dates', 'Matching bank, branch and SRO']
-
-export function ReadingCard({ files, error, onRetry, onCancel, compact }: { files: File[]; error?: string; onRetry?: () => void; onCancel?: () => void; compact?: boolean }) {
-  const [step, setStep] = useState(0)
+export function ReadingCard({ files, state, error, onRetry, onCancel, compact }: { files: File[]; state?: ReadState; error?: string; onRetry?: () => void; onCancel?: () => void; compact?: boolean }) {
+  const reading = state?.phase === 'read'
+  const [secs, setSecs] = useState(0)
   useEffect(() => {
-    if (error) return
-    setStep(0)
-    const t = [1800, 6000, 14000].map((ms, i) => setTimeout(() => setStep(i + 1), ms))
-    return () => t.forEach(clearTimeout)
-  }, [files, error])
+    if (error || !reading) return setSecs(0)
+    const t = setInterval(() => setSecs((s) => s + 1), 1000)
+    return () => clearInterval(t)
+  }, [reading, error])
+  const step = reading ? 1 : 0
+  const pages = state?.total ? `${state.total} page${state.total === 1 ? '' : 's'}` : 'the pages'
+  const STEPS = [
+    reading ? `Prepared ${pages}` : state?.total ? `Preparing page ${Math.min(state.done + 1, state.total)} of ${state.total}` : 'Opening the files',
+    `Reading ${pages}${secs > 2 ? ` · ${secs}s` : ''}`,
+    'Filling in the record',
+  ]
+  // preparing is the first third of the bar; reading creeps towards the end, because its length isn't known
+  const pct = reading ? 33 + 60 * (1 - Math.exp(-secs / 25)) : state?.total ? (state.done / state.total) * 33 : 2
 
   return (
     <div className={cn('card overflow-hidden animate-fade-up', compact ? '' : 'shadow-card')}>
-      {!error && <ProgressBar className="rounded-none" />}
+      {!error && <ProgressBar className="rounded-none" value={pct} />}
       <div className={cn(compact ? 'p-4' : 'p-6 sm:p-8')}>
         <div className="flex items-start gap-4">
           <span className={cn('flex size-11 shrink-0 items-center justify-center rounded-full', error ? 'bg-red-50 text-red-700' : 'bg-brand-50 text-brand-700')}>
@@ -202,7 +224,7 @@ export function ReadingCard({ files, error, onRetry, onCancel, compact }: { file
           </span>
           <div className="min-w-0 flex-1">
             <h3 className="text-[17px] font-medium text-ink-900">{error ? 'Could not read the documents' : `Reading ${files.length} document${files.length === 1 ? '' : 's'}…`}</h3>
-            <p className="mt-0.5 text-sm text-ink-500">{error ?? 'This usually takes 20–60 seconds. You can keep this page open.'}</p>
+            <p className="mt-0.5 text-sm text-ink-500">{error ?? (compact ? STEPS[step] : 'Large scans can take about a minute. Keep this page open.')}</p>
           </div>
         </div>
 
@@ -217,7 +239,7 @@ export function ReadingCard({ files, error, onRetry, onCancel, compact }: { file
         {!error && !compact && (
           <ol className="mt-6 space-y-3">
             {STEPS.map((s, i) => (
-              <li key={s} className={cn('flex items-center gap-3 text-sm transition-colors duration-300', i <= step ? 'text-ink-900' : 'text-ink-400')}>
+              <li key={i} className={cn('flex items-center gap-3 text-sm transition-colors duration-300', i <= step ? 'text-ink-900' : 'text-ink-400')}>
                 <span className={cn('flex size-6 items-center justify-center rounded-full border transition-all duration-300',
                   i < step ? 'border-brand-600 bg-brand-600 text-white' : i === step ? 'border-brand-600 text-brand-600' : 'border-ink-300')}>
                   {i < step ? <Check size={13} strokeWidth={3} className="animate-pop" /> : i === step ? <span className="size-2 animate-pulse rounded-full bg-brand-600" /> : null}
@@ -251,14 +273,14 @@ export function UploadStart({ onFiles, onManual }: { onFiles: (f: File[]) => voi
             Drop the case papers. Bank, borrower, owners, property, SRO and dates are read and filled in for you. You only check and save.
           </p>
           <DropZone multiple accept={DOC_ACCEPT} onFiles={onFiles} className="mt-6 py-14" icon={FileUp}
-            title="Drop documents here, or click to choose" hint="PDF or photos · Hindi or English · up to 12 files" />
+            title="Drop documents here, or click to choose" hint={`PDF or photos · Hindi or English · up to ${MAX_FILES} files, ${MAX_FILE_MB} MB each`} />
           <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
             <button type="button" onClick={onManual} className="font-medium text-brand-700 underline-offset-4 hover:underline">Enter details manually instead</button>
             <span className="text-ink-400">Files are read once and are not stored.</span>
           </div>
         </div>
         <div className="border-t border-ink-100 bg-ink-50/70 p-6 lg:border-l lg:border-t-0 sm:p-8">
-          <div className="overline">Works best with</div>
+          <div className="eyebrow">Works best with</div>
           <ul className="mt-3 space-y-2.5 text-sm text-ink-700">
             {['Sanction letter', 'Title / sale deed', 'Draft mortgage deed', 'Owner ID cards', 'SRO appointment slip'].map((x) => (
               <li key={x} className="flex items-center gap-2.5"><CheckCircle2 size={16} className="text-emerald-600" /> {x}</li>
@@ -274,8 +296,8 @@ export function UploadStart({ onFiles, onManual }: { onFiles: (f: File[]) => voi
 /* ───────────────────────── UI: result banner with conflicts ───────────────────────── */
 const NEW_LABEL: Record<NewItem['kind'], string> = { bank: 'Bank', branch: 'Branch', sro: 'SRO office', deed_type: 'Deed type', property_type: 'Property type' }
 
-export function AutofillBanner({ filled, conflicts, newItems = [], notes, files, L, canAdd, onUse, onUseAll, onAdd, onDismiss, onMore }: {
-  filled: number; conflicts: Conflict[]; newItems?: NewItem[]; notes?: string | null; files: number; L: Lookups; canAdd: (n: NewItem) => boolean
+export function AutofillBanner({ filled, conflicts, newItems = [], notes, unsure = [], files, L, canAdd, onUse, onUseAll, onAdd, onDismiss, onMore }: {
+  filled: number; conflicts: Conflict[]; newItems?: NewItem[]; notes?: string | null; unsure?: string[]; files: number; L: Lookups; canAdd: (n: NewItem) => boolean
   onUse: (c: Conflict) => void; onUseAll: () => void; onAdd: (n: NewItem) => Promise<void>; onDismiss: () => void; onMore: () => void
 }) {
   const [busy, setBusy] = useState<string | null>(null)
@@ -321,6 +343,11 @@ export function AutofillBanner({ filled, conflicts, newItems = [], notes, files,
           <div className="pb-1.5" />
         </div>
       )}
+      {unsure.length > 0 && (
+        <div className="border-t border-brand-100 px-4 py-2.5 text-[13px] text-ink-700">
+          <b className="font-medium text-amber-800">Check first:</b> {unsure.map(fieldLabel).join(', ')}. These were hard to read or the papers disagree.
+        </div>
+      )}
       {notes && <div className="border-t border-brand-100 px-4 py-2.5 text-[13px] text-amber-900"><b>Note:</b> {notes}</div>}
       <Collapse open={open && conflicts.length > 0}>
         <div className="border-t border-ink-100">
@@ -353,7 +380,7 @@ export function usePageDrop(onFiles: (f: File[]) => void, enabled = true) {
     const drop = (e: DragEvent) => {
       if (!hasFiles(e)) return
       e.preventDefault(); depth.current = 0; setOver(false)
-      const fs = Array.from(e.dataTransfer?.files ?? []).filter((f) => f.type === 'application/pdf' || f.type.startsWith('image/'))
+      const fs = Array.from(e.dataTransfer?.files ?? []).filter(isPaper)
       if (fs.length) cb.current(fs)
     }
     window.addEventListener('dragenter', enter); window.addEventListener('dragleave', leave)

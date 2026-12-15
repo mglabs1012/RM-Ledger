@@ -23,9 +23,19 @@ export default function FeeReceipt({ value, onChange, marked }: { value: Fees; o
         <Field label="Receipt date"><DatePicker value={f.receipt_date ?? null} onChange={(v) => set('receipt_date', v)} /></Field>
         <Field label="GRN / e-stamp no"><input className={'input h-10' + (marked?.('fees.grn_no') ? ' suggested' : '')} value={f.grn_no ?? ''} onChange={(e) => set('grn_no', e.target.value || null)} /></Field>
       </div>
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-2xl bg-ink-50 px-4 py-3">
-        <div><div className="text-xs text-ink-500">Total government fees</div><div className="text-xl font-semibold tabular-nums text-ink-900">{fmtMoney(printed || sum) || '₹0'}</div></div>
-        {mismatch && <div className="text-xs text-amber-700">The lines add up to {fmtMoney(sum)}, but the receipt total is {fmtMoney(printed)}. Check the receipt.</div>}
+      <div className="flex flex-wrap items-end gap-x-6 gap-y-3 rounded-xl bg-ink-50 p-4">
+        <div className="w-44">
+          <Field label="Total on receipt (₹)">
+            <input type="number" inputMode="decimal" className={'input h-10 font-semibold tabular-nums' + (marked?.('fees.total') ? ' suggested' : '')} placeholder={sum ? String(sum) : undefined}
+              value={f.total ?? ''} onChange={(e) => set('total', e.target.value === '' ? null : Number(e.target.value))} />
+          </Field>
+        </div>
+        {mismatch ? (
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 pb-1 text-[13px] text-amber-800">
+            The lines above add up to {fmtMoney(sum)}.
+            <button type="button" className="font-medium text-brand-700 hover:underline" onClick={() => set('total', sum)}>Use {fmtMoney(sum)}</button>
+          </div>
+        ) : <div className="pb-2.5 text-[13px] text-ink-500">{printed ? 'Used for billing.' : 'Leave empty to add up the lines.'}</div>}
       </div>
     </div>
   )

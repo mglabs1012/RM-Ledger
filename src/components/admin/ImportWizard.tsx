@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { refreshLists } from '../../lib/live'
 import { Download, Upload } from 'lucide-react'
 import { supabase } from '../../lib/supabase'
 import { useExecutions, useLookups } from '../../lib/api'
@@ -90,12 +91,12 @@ export default function ImportWizard() {
   async function run() {
     if (!file || !bank) return
     setBusy(true)
+    let created = 0
     try {
       await supabase.from('banks').update({ import_mapping: map }).eq('id', bank.id)
       const { data: imp, error } = await supabase.from('imports').insert({ file_name: file.name, bank_id: bank.id, rows_total: rows.length }).select().single()
       if (error) throw error
       const checklist = (bank.checklist ?? []).map((item) => ({ item, done: false }))
-      let created = 0
       for (let i = 0; i < importable.length; i += 200) {
         const chunk = importable.slice(i, i + 200).map((r) => ({ ...r.data, import_id: imp.id, status: 'scheduled', checklist, assigned_to: assignee || null }))
         const res = await supabase.from('executions').insert(chunk)
@@ -105,9 +106,12 @@ export default function ImportWizard() {
       const skipped = rows.length - created
       await supabase.from('imports').update({ rows_created: created, rows_skipped: skipped, errors: rows.filter((r) => r.errors.length || (skipDup && r.dup)).map((r) => ({ row: r.n, errors: r.errors, duplicate: r.dup })) }).eq('id', imp.id)
       toast.success(`Imported ${created} record(s)${skipped ? `, skipped ${skipped}` : ''}`)
-      qc.invalidateQueries({ queryKey: ['executions'] }); qc.invalidateQueries({ queryKey: ['banks'] })
+      qc.invalidateQueries({ queryKey: ['executions'] }); refreshLists(qc, 'banks')
       setSheet(null); setFile(null)
-    } catch (e) { toast.error(errMsg(e)) }
+    } catch (e) {
+      toast.error('The import stopped', { description: `${errMsg(e)}${created ? `. ${created} records were already added; “skip duplicates” leaves them out when you try again.` : ''}` })
+      if (created) qc.invalidateQueries({ queryKey: ['executions'] })
+    }
     setBusy(false)
   }
 

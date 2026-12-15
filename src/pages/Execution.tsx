@@ -1,32 +1,34 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { useBlocker, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import {
-  AlertTriangle, ArrowLeft, Check, ChevronsDownUp, ChevronsUpDown, FileCheck2, FileText, FileUp, Home, IndianRupee, Landmark,
-  ListChecks, Lock, Mail, MapPin, MoreVertical, Plus, Puzzle, Save, Trash2, UserCheck, Users, X,
-  Receipt,
+  AlertTriangle, ArrowLeft, Ban, Check, ChevronsDownUp, ChevronsUpDown, FileCheck2, FileText, FileUp, Home, IndianRupee, Landmark,
+  ListChecks, Lock, Mail, MapPin, MessageSquare, MoreHorizontal, Plus, Puzzle, Receipt, RotateCcw, Save, Trash2, UserCheck, Users, X,
 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
-import { addEvent, useExecution, useLookups, useSaveExecution } from '../lib/api'
+import { addEvent, useDeeds, useExecution, useLookups, useSaveExecution } from '../lib/api'
+import { refreshLists } from '../lib/live'
+import { isPaper } from '../lib/paperPages'
+import { blankFields, measure } from '../lib/readStats'
 import { supabase } from '../lib/supabase'
 import { cn, fmtDate, fmtDateTime, fmtMoney } from '../lib/format'
 import { DEFAULT_CHECKLIST, feeTotal, POST_EXECUTION, statusMeta, type ChecklistItem, type Execution, type Owner, type Status, type Witness } from '../lib/types'
 import {
-  ask, Avatar, Badge, Button, Chip, Collapse, DatePicker, errMsg, Field, Menu, Portal, Section, Segmented, Select, Spinner,
+  ask, Avatar, Badge, Button, Collapse, DatePicker, errMsg, Field, Menu, Portal, Section, Segmented, Select, Spinner,
   StatusBadge, todayIso, toOpts, type Opt,
 } from '../components/ui'
-import Timeline from '../components/record/Timeline'
+import Activity from '../components/record/Activity'
 import DeedVersions from '../components/record/DeedVersions'
 import FeeReceipt from '../components/record/FeeReceipt'
 import BillingBox from '../components/record/BillingBox'
-import { AutofillBanner, DOC_ACCEPT, DropOverlay, readDocuments, ReadingCard, UploadStart, usePageDrop, type Conflict, type NewItem } from '../components/record/autofill'
+import { AutofillBanner, DOC_ACCEPT, DropOverlay, readDocuments, ReadingCard, UploadStart, usePageDrop, type Conflict, type NewItem, type ReadState, type ReadStats } from '../components/record/autofill'
 import { bankTypeOf, makeShortCode } from '../lib/bankNames'
 import { useQueryClient } from '@tanstack/react-query'
 
 const EMPTY: Partial<Execution> = { status: 'scheduled', priority: 'normal', owners: [{ name: '' }], witness_1: {}, witness_2: {}, checklist: [], issue_ids: [], issue_open: false, custom: {}, fees: {} }
 const FLOW: Status[] = ['scheduled', 'in_progress', 'executed', 'completed', 'delivered']
-type Key = 'bank' | 'people' | 'property' | 'sro' | 'witness' | 'check' | 'issue' | 'extra' | 'deed' | 'fees' | 'billing'
-type Result = { filled: number; conflicts: Conflict[]; newItems: NewItem[]; notes?: string | null; files: number }
+type Key = 'bank' | 'people' | 'property' | 'sro' | 'witness' | 'check' | 'extra' | 'deed' | 'fees' | 'billing'
+type Result = { filled: number; conflicts: Conflict[]; newItems: NewItem[]; notes?: string | null; unsure: string[]; files: number }
 
 const checklistFor = (items: string[] | undefined) => (items?.length ? items : DEFAULT_CHECKLIST).map((item) => ({ item, done: false }))
 
@@ -35,11 +37,12 @@ export default function ExecutionPage() {
   const isNew = id === 'new'
   const [params] = useSearchParams()
   const nav = useNavigate()
-  const { profile, role, isRealAdmin } = useAuth()
+  const { profile, role } = useAuth()
   const isAdmin = role === 'admin'
   const qc = useQueryClient()
   const L = useLookups()
   const q = useExecution(id)
+  const deeds = useDeeds(id).data
   const save = useSaveExecution()
 
   const [draft, setDraft] = useState<Partial<Execution>>(() => ({ ...EMPTY, bank_id: params.get('bank') || null }))
@@ -48,7 +51,10 @@ export default function ExecutionPage() {
   const [dirty, setDirty] = useState(false)
   const [suggested, setSuggested] = useState<Set<string>>(new Set())
   const [stage, setStage] = useState<'upload' | 'form'>(isNew && !params.get('manual') ? 'upload' : 'form')
-  const [reading, setReading] = useState<{ files: File[]; error?: string } | null>(null)
+  const [reading, setReading] = useState<{ files: File[]; state?: ReadState; error?: string } | null>(null)
+  const readAbort = useRef<AbortController | null>(null)
+  // what the reader filled and what it left empty, compared with the saved record to measure how good it is
+  const readLog = useRef<{ filled: Partial<Execution>; blank: (keyof Execution)[]; stats: ReadStats } | null>(null)
   const [result, setResult] = useState<Result | null>(null)
   const [docCount, setDocCount] = useState(0)
   const [staleBy, setStaleBy] = useState<string | null>(null)
@@ -57,10 +63,10 @@ export default function ExecutionPage() {
   const baseRef = useRef<Partial<Execution> | null>(null)
   const fileInput = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState<Record<Key, boolean>>({
-    bank: true, people: true, property: true, sro: true, witness: false, check: false, issue: false, extra: false, deed: true, fees: true, billing: false,
+    bank: true, people: true, property: true, sro: true, witness: false, check: false, extra: false, deed: true, fees: true, billing: false,
   })
   const toggle = (k: Key) => setOpen((o) => ({ ...o, [k]: !o[k] }))
-  const caseKeys: Key[] = ['bank', 'people', 'property', 'sro', 'witness', 'check', 'issue', 'extra']
+  const caseKeys: Key[] = ['bank', 'people', 'property', 'sro', 'witness', 'check', 'extra']
   const allOpen = caseKeys.every((k) => open[k])
 
   // load / live-refresh from server unless the user has unsaved edits
@@ -69,7 +75,6 @@ export default function ExecutionPage() {
     if (!dirty) {
       setDraft(q.data)
       baseRef.current = q.data
-      setOpen((o) => ({ ...o, issue: o.issue || q.data!.issue_open }))
     } else if (q.data.updated_at !== draft.updated_at && q.data.updated_by !== profile?.id) {
       setStaleBy(L.profileById[q.data.updated_by ?? '']?.full_name ?? 'someone')
     }
@@ -81,6 +86,23 @@ export default function ExecutionPage() {
     if (isNew && draft.bank_id && !draft.checklist?.length) applyBank(draft.bank_id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isNew, L.banks.length])
+
+  /* ── don't lose unsaved work ── */
+  const leaving = useRef(false)
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => dirty && !leaving.current && currentLocation.pathname !== nextLocation.pathname)
+  useEffect(() => {
+    if (blocker.state !== 'blocked') return
+    ask({ title: 'Leave without saving?', message: 'Your changes on this record are not saved yet.', confirmLabel: 'Leave', cancelLabel: 'Stay', tone: 'danger' })
+      .then((ok) => (ok ? blocker.proceed() : blocker.reset()))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blocker.state])
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (ev: BeforeUnloadEvent) => ev.preventDefault()
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+  useEffect(() => () => readAbort.current?.abort(), [])
 
   // Ctrl/Cmd + S saves
   const saveRef = useRef<() => void>(() => {})
@@ -113,6 +135,12 @@ export default function ExecutionPage() {
   }
 
   function setStatus(s: Status) {
+    if (s === draft.status) return
+    // the database refuses these without a deed, so say it now instead of when saving
+    if ((s === 'completed' || s === 'delivered') && deeds && !deeds.length && draft.status !== 'completed' && draft.status !== 'delivered') {
+      setOpen((o) => ({ ...o, deed: true }))
+      return void toast.warning('Upload the final deed first', { description: `${POST_EXECUTION.includes(draft.status ?? 'scheduled') ? 'Add it under “Final deed” below' : 'Mark the case Executed, then add the deed below'}. After that you can set it to ${statusMeta(s).label}.` })
+    }
     const next: Partial<Execution> = { status: s }
     const marks: string[] = []
     if (POST_EXECUTION.includes(s) && !draft.execution_date) { next.execution_date = todayIso(); marks.push('execution_date') }
@@ -121,13 +149,14 @@ export default function ExecutionPage() {
     if (marks.length) setSuggested((x) => new Set([...x, ...marks]))
     if (POST_EXECUTION.includes(s) && !POST_EXECUTION.includes(draft.status ?? 'scheduled')) {
       setOpen((o) => ({ ...o, deed: true, billing: true }))
-      toast.success('Marked executed — the final deed and billing are now open below')
+      toast.info(`Status set to ${statusMeta(s).label}`, { description: 'Final deed and fees are open below. Save to keep it.' })
     }
   }
 
   /* ── automatic reading ── */
   function applyFill(fill: Partial<Execution>) {
     if (!Object.keys(fill).length) return
+    if (readLog.current) Object.assign(readLog.current.filled, fill)
     setDraft((d) => {
       const next = { ...d, ...fill }
       if (fill.bank_id && !d.checklist?.length) next.checklist = checklistFor(L.bankById[fill.bank_id]?.checklist)
@@ -144,21 +173,31 @@ export default function ExecutionPage() {
   }
 
   async function startRead(files: File[]) {
-    const fs = files.filter((f) => f.type === 'application/pdf' || f.type.startsWith('image/'))
+    const fs = files.filter(isPaper)
     if (!fs.length) return toast.error('Only PDF files or photos can be read')
+    readAbort.current?.abort()
+    const ctl = new AbortController()
+    readAbort.current = ctl
     setReading({ files: fs }); setResult(null)
     try {
-      const r = await readDocuments(fs, L, draftRef.current)
+      const r = await readDocuments(fs, L, () => draftRef.current, (state) => { if (!ctl.signal.aborted) setReading({ files: fs, state }) }, ctl.signal)
+      if (ctl.signal.aborted) return
+      const after = { ...draftRef.current, ...r.fill }
+      readLog.current = { filled: { ...readLog.current?.filled }, blank: blankFields(after), stats: r.stats }
       applyFill(r.fill)
-      setResult({ filled: Object.keys(r.fill).length, conflicts: r.conflicts, newItems: r.newItems, notes: r.notes, files: fs.length })
+      setResult({ filled: Object.keys(r.fill).length, conflicts: r.conflicts, newItems: r.newItems, notes: r.notes, unsure: r.unsure, files: fs.length })
       setDocCount((n) => n + fs.length)
       setReading(null)
       setStage('form')
     } catch (e) {
-      setReading({ files: fs, error: errMsg(e) })
+      if (!ctl.signal.aborted) setReading({ files: fs, error: errMsg(e) })
     }
   }
-  const dragging = usePageDrop(startRead, !reading)
+  function stopReading() {
+    readAbort.current?.abort()
+    setReading(null)
+  }
+  const dragging = usePageDrop(startRead, !reading || !!reading.error)
 
   /** Values read from the uploaded final deed (fees, registration details): fill in, mark, open billing. */
   function fromDeed(v: Partial<Execution>) {
@@ -178,14 +217,14 @@ export default function ExecutionPage() {
         default_fee: 0, checklist: [], mis_columns: [], active: true, sort: 0 }).select('id').single()
       if (r.error) return void toast.error(errMsg(r.error))
       id = r.data.id
-      await qc.invalidateQueries({ queryKey: ['banks'] })
+      await refreshLists(qc, 'banks')
     } else if (n.kind === 'branch') {
       const bankId = draftRef.current.bank_id
       if (!bankId) return void toast.error('Choose the bank first')
       const r = await supabase.from('bank_branches').insert({ bank_id: bankId, name, city: draftRef.current.district ?? null, active: true }).select('id').single()
       if (r.error) return void toast.error(errMsg(r.error))
       id = r.data.id
-      await qc.invalidateQueries({ queryKey: ['branches'] })
+      await refreshLists(qc, 'branches')
     } else {
       const hidden = L.kind(n.kind, true).find((m) => m.label.toLowerCase() === name.toLowerCase())
       const r = hidden
@@ -193,7 +232,7 @@ export default function ExecutionPage() {
         : await supabase.from('masters').insert({ kind: n.kind, label: name, sort: 0 }).select('id').single()
       if (r.error) return void toast.error(errMsg(r.error))
       id = r.data.id
-      await qc.invalidateQueries({ queryKey: ['masters'] })
+      await refreshLists(qc, 'masters')
     }
     if (typed && n.kind === 'bank') applyBank(id!)
     else if (typed && n.kind === 'branch') applyBranch(id!)
@@ -221,26 +260,52 @@ export default function ExecutionPage() {
     if (save.isPending) return
     if (!draft.bank_id) { setOpen((o) => ({ ...o, bank: true })); return toast.error('Choose the bank') }
     if (!draft.borrower_name && !draft.owners?.some((o) => o.name)) { setOpen((o) => ({ ...o, people: true })); return toast.error('Enter the borrower or owner name') }
-    if (draft.issue_ids?.length && !draft.issue_open) draft.issue_open = true
-    if (!(await duplicateCheck())) return
     try {
+      if (!(await duplicateCheck())) return
       const full = { ...draft, owners: (draft.owners ?? []).filter((o) => o.name?.trim()) }
       const base = baseRef.current
       const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
       const payload: Partial<Execution> = !draft.id || !base ? full
         : { id: draft.id, ...Object.fromEntries(Object.entries(full).filter(([k, v]) => !same(v, (base as Record<string, unknown>)[k]))) }
-      if (draft.id && Object.keys(payload).length === 1) { setDirty(false); return toast('No changes to save') }
+      if (draft.id && Object.keys(payload).length === 1) { setDirty(false); setSuggested(new Set()); return toast.info('No changes to save') }
       const row = await save.mutateAsync(payload)
       baseRef.current = row
       if (docCount && profile) {
-        await addEvent(row.id, 'autofill_used', `Details read from ${docCount} document(s) (files not stored)`, profile.id, null).catch(() => {})
+        const log = readLog.current
+        await addEvent(row.id, 'autofill_used', `Details read from ${docCount} document${docCount === 1 ? '' : 's'} (files not stored)`, profile.id,
+          log && { ...log.stats, ...measure(log.filled, log.blank, row) }).catch(() => {})
+        readLog.current = null
         setDocCount(0)
       }
       setDirty(false); setSuggested(new Set()); setStaleBy(null); setResult(null)
       setDraft(row)
       toast.success(isNew ? `Created ${row.ref_no}` : 'Saved')
-      if (isNew) nav(`/e/${row.id}`, { replace: true })
-    } catch (e) { toast.error(errMsg(e)) }
+      if (isNew) { leaving.current = true; nav(`/e/${row.id}`, { replace: true }) }
+    } catch (e) { toast.error('Not saved', { description: errMsg(e) }) }
+  }
+
+  function discard() {
+    setDraft(q.data!); baseRef.current = q.data!
+    setDirty(false); setSuggested(new Set()); setResult(null); setStaleBy(null); setDocCount(0)
+    readLog.current = null
+  }
+
+  /** Hold changes are saved straight away; unsaved edits elsewhere on the form stay as they are. */
+  function afterHold(row: Execution) {
+    const { issue_open, issue_ids, issue_note, status, updated_at, updated_by } = row
+    const patch = { issue_open, issue_ids, issue_note, status, updated_at, updated_by }
+    setDraft((d) => ({ ...d, ...patch }))
+    if (baseRef.current) baseRef.current = { ...baseRef.current, ...patch }
+  }
+
+  async function setCancelled(cancel: boolean) {
+    if (!draft.id) return
+    const ok = await ask(cancel
+      ? { title: `Cancel ${draft.ref_no}?`, message: 'The record stays in the ledger, marked as cancelled. You can reopen it later.', confirmLabel: 'Cancel this case', cancelLabel: 'Keep it', tone: 'danger' }
+      : { title: `Reopen ${draft.ref_no}?`, message: 'It goes back to Scheduled.', confirmLabel: 'Reopen' })
+    if (!ok) return
+    try { afterHold(await save.mutateAsync({ id: draft.id, status: cancel ? 'cancelled' : draft.issue_open ? 'on_hold' : 'scheduled' })); toast.success(cancel ? 'Case cancelled' : 'Case reopened') }
+    catch (e) { toast.error('Not changed', { description: errMsg(e) }) }
   }
   saveRef.current = () => { if ((dirty || isNew) && stage === 'form') onSave() }
 
@@ -248,13 +313,11 @@ export default function ExecutionPage() {
     if (!draft.id) return
     const ok = await ask({ title: `Delete ${draft.ref_no}?`, message: 'It moves to the Trash. The admin can restore it or delete it for good from Admin → Trash.', confirmLabel: 'Move to Trash', tone: 'danger' })
     if (!ok) return
-    try { await save.mutateAsync({ id: draft.id, deleted_at: new Date().toISOString() }); toast.success('Moved to Trash'); nav('/') }
-    catch (e) { toast.error(errMsg(e)) }
+    try { await save.mutateAsync({ id: draft.id, deleted_at: new Date().toISOString() }); leaving.current = true; toast.success('Moved to Trash'); nav('/') }
+    catch (e) { toast.error('Not deleted', { description: errMsg(e) }) }
   }
 
   const branches = useMemo(() => L.branches.filter((b) => b.bank_id === draft.bank_id && b.active), [L.branches, draft.bank_id])
-  const issues = L.kind('issue')
-  const issueGroups = useMemo(() => [...new Set(issues.map((i) => i.group ?? 'Other'))].sort((a, b) => (a === 'Other' ? 1 : b === 'Other' ? -1 : a.localeCompare(b))), [issues])
 
   if (!isNew && q.isLoading) return <Spinner />
   if (!isNew && (q.error || !q.data)) {
@@ -268,7 +331,8 @@ export default function ExecutionPage() {
 
   const e = draft
   const bank = L.bankById[e.bank_id ?? '']
-  const executed = POST_EXECUTION.includes(e.status ?? 'scheduled')
+  // a case can go on hold after it was executed; its deed and fees stay open
+  const executed = POST_EXECUTION.includes(e.status ?? 'scheduled') || !!deeds?.length || feeTotal(e.fees) > 0 || !!e.document_no
   const inp = (k: keyof Execution, type = 'text', extra?: { placeholder?: string; inputMode?: 'numeric' | 'tel' | 'decimal' }) => (
     <input type={type} className={cn('input h-10', suggested.has(k) && 'suggested')} value={(e[k] as string | number | null) ?? ''} {...extra}
       onChange={(ev) => set(k, (type === 'number' ? (ev.target.value === '' ? null : Number(ev.target.value)) : ev.target.value || null) as never)} />
@@ -291,7 +355,7 @@ export default function ExecutionPage() {
         <Button size="icon" variant="ghost" className="-ml-2" onClick={() => (window.history.length > 1 ? nav(-1) : nav('/'))} title="Back"><ArrowLeft size={20} /></Button>
         <div className="min-w-0 pt-0.5">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-[22px] font-semibold leading-tight sm:text-2xl">{isNew ? 'New execution' : e.ref_no}</h1>
+            <h1 className="text-xl font-semibold leading-tight sm:text-[22px]">{isNew ? 'New execution' : e.ref_no}</h1>
             {!isNew && e.status && <StatusBadge status={e.status} />}
             {(e.priority === 'high' || e.priority === 'urgent') && <Badge tone={e.priority === 'urgent' ? 'rose' : 'amber'} className="capitalize">{e.priority}</Badge>}
           </div>
@@ -302,13 +366,16 @@ export default function ExecutionPage() {
         </div>
       </div>
       {stage === 'form' && (
-        <div className="flex items-center gap-2 pl-10 sm:pl-0">
-          <Button variant="soft" onClick={pickFiles} disabled={!!reading}><FileUp size={16} /> Add documents</Button>
+        <div className="flex items-center gap-2">
+          <Button onClick={pickFiles} disabled={!!reading && !reading.error}><FileUp size={16} /> Add documents</Button>
+          {!isNew && <Button className="lg:hidden" onClick={() => document.getElementById('case-notes')?.scrollIntoView({ behavior: 'smooth' })}><MessageSquare size={16} /> Notes</Button>}
           {!isNew && (
-            <Menu title="More" size="icon" variant="ghost" button={<MoreVertical size={19} />} items={[
+            <Menu title="More" size="icon" variant="secondary" button={<MoreHorizontal size={18} />} items={[
               { label: 'Case summary PDF', icon: FileText, onClick: () => { import('../lib/pdf').then((m) => m.caseSummaryPdf(e as Execution, L)) } },
               { label: 'Covering letter to bank', icon: Mail, onClick: () => { import('../lib/pdf').then((m) => m.coveringLetterPdf(e as Execution, L)) } },
-              ...(isAdmin ? ['divider' as const, { label: 'Delete record', icon: Trash2, danger: true, onClick: softDelete }] : []),
+              ...(isAdmin ? ['divider' as const,
+                e.status === 'cancelled' ? { label: 'Reopen case', icon: RotateCcw, onClick: () => setCancelled(false) } : { label: 'Cancel case', icon: Ban, onClick: () => setCancelled(true) },
+                { label: 'Delete record', icon: Trash2, danger: true, onClick: softDelete }] : []),
             ]} />
           )}
         </div>
@@ -323,9 +390,9 @@ export default function ExecutionPage() {
       <div className="mx-auto max-w-5xl space-y-5">
         {header}
         {reading
-          ? <ReadingCard files={reading.files} error={reading.error} onRetry={() => startRead(reading.files)} onCancel={() => { setReading(null); setStage('form') }} />
+          ? <ReadingCard {...reading} onRetry={() => startRead(reading.files)} onCancel={() => { const failed = !!reading.error; stopReading(); if (failed) setStage('form') }} />
           : <UploadStart onFiles={startRead} onManual={() => setStage('form')} />}
-        <DropOverlay show={dragging && !reading} />
+        <DropOverlay show={dragging} />
       </div>
     )
   }
@@ -335,25 +402,25 @@ export default function ExecutionPage() {
       {header}
 
       <div className="card px-4 py-4 sm:px-6">
-        <StatusFlow status={e.status ?? 'scheduled'} onPick={setStatus} isAdmin={isAdmin} />
+        <StatusFlow status={e.status ?? 'scheduled'} onPick={setStatus} />
       </div>
 
       {staleBy && (
         <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 animate-fade-up">
           <AlertTriangle size={16} /> <span><b>{staleBy}</b> just changed this record. Saving keeps their changes and adds yours on top.</span>
-          <Button size="sm" variant="secondary" className="ml-auto" onClick={() => { setDraft(q.data!); baseRef.current = q.data!; setDirty(false); setStaleBy(null) }}>Discard mine, load theirs</Button>
+          <Button size="sm" variant="secondary" className="ml-auto" onClick={discard}>Discard mine, load theirs</Button>
         </div>
       )}
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px] xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="min-w-0 space-y-3">
-          {reading && <ReadingCard compact files={reading.files} error={reading.error} onRetry={() => startRead(reading.files)} onCancel={() => setReading(null)} />}
+          {reading && <ReadingCard compact {...reading} onRetry={() => startRead(reading.files)} onCancel={stopReading} />}
           {result && !reading && (
             <AutofillBanner {...result} L={L} canAdd={(n) => isAdmin || n.kind === 'bank' || n.kind === 'branch'} onAdd={addNew} onUse={takeConflict} onUseAll={() => result.conflicts.forEach(takeConflict)} onDismiss={() => setResult(null)} onMore={pickFiles} />
           )}
 
           <div className="flex items-center justify-between px-1 pt-1">
-            <span className="overline">Case details</span>
+            <span className="eyebrow">Case details</span>
             <Button size="sm" variant="ghost" onClick={() => setOpen((o) => ({ ...o, ...Object.fromEntries(caseKeys.map((k) => [k, !allOpen])) }))}>
               {allOpen ? <><ChevronsDownUp size={15} /> Collapse all</> : <><ChevronsUpDown size={15} /> Expand all</>}
             </Button>
@@ -386,7 +453,7 @@ export default function ExecutionPage() {
               )}
               <Field label="Priority" className="sm:col-span-2">
                 <Segmented value={e.priority ?? 'normal'} onChange={(v) => set('priority', v)}
-                  tone={(v) => (v === 'urgent' ? 'bg-red-100 text-red-900' : v === 'high' ? 'bg-amber-100 text-amber-900' : undefined)}
+                  tone={(v) => (v === 'urgent' ? 'bg-red-50 text-red-700' : v === 'high' ? 'bg-amber-50 text-amber-800' : undefined)}
                   options={(['low', 'normal', 'high', 'urgent'] as const).map((p) => ({ value: p, label: p[0].toUpperCase() + p.slice(1) }))} />
               </Field>
             </Grid>
@@ -453,36 +520,6 @@ export default function ExecutionPage() {
             <Checklist items={e.checklist ?? []} onChange={(v) => set('checklist', v)} who={profile?.full_name ?? ''} onSeed={() => set('checklist', checklistFor(bank?.checklist))} />
           </Section>
 
-          <Section title={e.issue_open ? 'Issue — on hold' : 'Issue'} icon={AlertTriangle} open={open.issue} onToggle={() => toggle('issue')} tone={e.issue_open ? 'red' : undefined}
-            summary={e.issue_open ? (e.issue_ids ?? []).map((i) => L.masterById[i]?.label).join(', ') : 'No open issue'}
-            badge={e.issue_ids?.length ? <Badge tone="rose">{e.issue_ids.length}</Badge> : undefined}>
-            <div className="space-y-4">
-              {issueGroups.map((g) => (
-                <div key={g}>
-                  <div className="overline mb-2">{g}</div>
-                  <div className="flex flex-wrap gap-2">
-                    {issues.filter((i) => (i.group ?? 'Other') === g).map((i) => {
-                      const on = !!e.issue_ids?.includes(i.id)
-                      return (
-                        <Chip key={i.id} tone="red" active={on} onClick={() => {
-                          const next = on ? e.issue_ids!.filter((x) => x !== i.id) : [...(e.issue_ids ?? []), i.id]
-                          setDraft((d) => ({ ...d, issue_ids: next, issue_open: next.length > 0 ? true : d.issue_open }))
-                          setDirty(true)
-                        }}>{i.label}</Chip>
-                      )
-                    })}
-                  </div>
-                </div>
-              ))}
-              <Field label="Note (optional)"><input className="input h-10" value={e.issue_note ?? ''} onChange={(ev) => set('issue_note', ev.target.value || null)} placeholder="What exactly happened?" /></Field>
-              {e.issue_open && (
-                <Button variant="soft" onClick={() => { setDraft((d) => ({ ...d, issue_open: false, issue_ids: [], issue_note: null })); setDirty(true) }}>
-                  <Check size={16} /> Mark issue resolved
-                </Button>
-              )}
-            </div>
-          </Section>
-
           <Section title="Extra details" icon={Puzzle} open={open.extra} onToggle={() => toggle('extra')}
             summary={Object.keys(e.custom ?? {}).length ? Object.keys(e.custom ?? {}).join(', ') : 'Anything else a bank asks for'}>
             <CustomFields value={e.custom ?? {}} onChange={(v) => set('custom', v)} />
@@ -490,7 +527,7 @@ export default function ExecutionPage() {
 
           {/* ── fields that exist only after execution ── */}
           <div className="flex items-center gap-2 px-1 pt-4">
-            <span className="overline">After execution</span>
+            <span className="eyebrow">After execution</span>
             {executed && <Badge tone="emerald"><Check size={11} strokeWidth={3} /> Open</Badge>}
           </div>
           <Collapse open={!executed}>
@@ -498,7 +535,7 @@ export default function ExecutionPage() {
               <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-ink-100 text-ink-500"><Lock size={18} /></span>
               <div className="min-w-0 flex-1 text-sm">
                 <div className="font-medium text-ink-900">Unlocks once the deed is executed</div>
-                <div className="text-ink-500">Final deed upload, fee receipt{isRealAdmin ? ' and billing' : ''} appear here after you mark this record Executed.</div>
+                <div className="text-ink-500">The final deed, fee receipt{isAdmin ? ' and billing' : ''} open here.</div>
               </div>
               <Button variant="secondary" onClick={() => setStatus('executed')}><Check size={16} /> Mark executed</Button>
             </div>
@@ -512,7 +549,7 @@ export default function ExecutionPage() {
               summary={feeTotal(e.fees) ? `${fmtMoney(feeTotal(e.fees))} government fees` : 'Read automatically when the final deed is uploaded'}>
               <FeeReceipt value={e.fees ?? {}} onChange={(v) => set('fees', v)} marked={(k) => suggested.has(k)} />
             </Section>
-            {isRealAdmin && (
+            {isAdmin && (
               <Section title="Billing" icon={IndianRupee} open={open.billing} onToggle={() => toggle('billing')} summary="Fee, invoice and payment" badge={<Badge tone="brand">Admin</Badge>}>
                 {isNew || !e.id ? <p className="text-sm text-ink-500">Save the record first.</p>
                   : <BillingBox executionId={e.id} defaultFee={Number(L.bankById[e.bank_id ?? '']?.default_fee ?? 0)} govFees={feeTotal(e.fees)} />}
@@ -521,28 +558,28 @@ export default function ExecutionPage() {
           </Collapse>
         </div>
 
-        <aside className="min-w-0 lg:sticky lg:top-20 lg:h-[calc(100dvh-6.5rem)]">
+        <aside id="case-notes" className="min-w-0 scroll-mt-20 lg:sticky lg:top-7 lg:h-[calc(100dvh-3.5rem)]">
           {isNew
             ? <div className="card flex h-full min-h-48 flex-col items-center justify-center p-6 text-center text-sm text-ink-500">
                 <div className="mb-3 flex size-12 items-center justify-center rounded-full bg-ink-100 text-ink-500"><FileText size={20} /></div>
-                The timeline starts once the record is saved.
+                Notes and history start once the record is saved.
               </div>
-            : <div className="h-[560px] lg:h-full"><Timeline executionId={e.id!} L={L} /></div>}
+            : <div className="h-[600px] lg:h-full"><Activity e={e as Execution} L={L} onHold={afterHold} /></div>}
         </aside>
       </div>
 
       {/* floating save bar */}
-      <Portal><div className={cn('fixed inset-x-3 bottom-4 z-30 mx-auto max-w-2xl transition-all duration-300 ease-fluid',
+      <Portal><div data-bottom-bar={dirty || isNew} inert={!(dirty || isNew)} className={cn('fixed inset-x-3 bottom-4 z-30 mx-auto max-w-2xl transition-all duration-300 ease-fluid lg:left-60',
         dirty || isNew ? 'translate-y-0 opacity-100' : 'pointer-events-none translate-y-8 opacity-0')}
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
-        <div className="flex items-center gap-3 rounded-full border border-ink-200 bg-white py-2 pl-5 pr-2 shadow-lift">
-          <span className="size-2 shrink-0 rounded-full bg-brand-600" />
+        <div className="flex items-center gap-2 rounded-2xl border border-ink-200 bg-white py-2 pl-4 pr-2 shadow-lift">
+          <span className="mr-1 size-2 shrink-0 rounded-full bg-amber-500" />
           <span className="min-w-0 flex-1 truncate text-sm text-ink-700">
             {suggested.size ? <><b className="font-medium text-amber-700">{suggested.size} to check</b> · </> : null}
             {isNew ? 'New record' : 'Unsaved changes'}
             <span className="ml-2 hidden text-xs text-ink-400 md:inline">Ctrl + S</span>
           </span>
-          {!isNew && <Button variant="ghost" onClick={() => { setDraft(q.data!); setDirty(false); setSuggested(new Set()); setResult(null) }}>Discard</Button>}
+          {!isNew && <Button variant="ghost" onClick={discard}>Discard</Button>}
           <Button variant="primary" loading={save.isPending} onClick={onSave}><Save size={16} /> {isNew ? 'Create record' : 'Save'}</Button>
         </div>
       </div></Portal>
@@ -552,38 +589,34 @@ export default function ExecutionPage() {
   )
 }
 
-/* ───────── status pipeline ───────── */
-function StatusFlow({ status, onPick, isAdmin }: { status: Status; onPick: (s: Status) => void; isAdmin: boolean }) {
+/* ───────── status steps ───────── */
+function StatusFlow({ status, onPick }: { status: Status; onPick: (s: Status) => void }) {
   const idx = FLOW.indexOf(status)
-  const special = status === 'on_hold' || status === 'cancelled'
+  // held and cancelled cases keep their place until the hold is cleared or the case is reopened
+  const stopped = idx < 0
   const pct = idx <= 0 ? 0 : (idx / (FLOW.length - 1)) * 100
   return (
-    <div className="flex flex-col gap-4 md:flex-row md:items-center">
-      <div className={cn('relative flex-1 transition-opacity', special && 'opacity-50')}>
-        <div className="absolute left-[10%] right-[10%] top-[15px] h-0.5 rounded-full bg-ink-200">
-          <div className="h-full rounded-full bg-brand-600 transition-[width] duration-500 ease-fluid" style={{ width: `${pct}%` }} />
-        </div>
-        <div className="relative flex">
-          {FLOW.map((s, i) => {
-            const done = idx >= i
-            const cur = idx === i
-            return (
-              <button key={s} type="button" onClick={() => onPick(s)} title={`Set status: ${statusMeta(s).label}`}
-                className="group flex flex-1 flex-col items-center gap-1.5 outline-none">
-                <span className={cn('flex size-8 items-center justify-center rounded-full text-xs font-semibold transition-all duration-300 ease-fluid',
-                  done ? 'bg-brand-600 text-white' : 'border-2 border-ink-300 bg-white text-ink-500 group-hover:border-brand-500 group-hover:text-brand-700',
-                  cur && 'ring-4 ring-brand-100', 'group-focus-visible:ring-4 group-focus-visible:ring-brand-200')}>
-                  {done && !cur ? <Check size={15} strokeWidth={3} /> : i + 1}
-                </span>
-                <span className={cn('text-center text-[11px] leading-tight sm:text-xs', cur ? 'font-semibold text-ink-900' : done ? 'text-ink-700' : 'text-ink-500')}>{statusMeta(s).label}</span>
-              </button>
-            )
-          })}
-        </div>
+    <div className={cn('relative transition-opacity', stopped && 'opacity-45')}>
+      <div className="absolute left-[10%] right-[10%] top-[13px] h-0.5 rounded-full bg-ink-200">
+        <div className="h-full rounded-full bg-brand-600 transition-[width] duration-500 ease-fluid" style={{ width: `${pct}%` }} />
       </div>
-      <div className="flex shrink-0 justify-center gap-2 border-ink-100 md:border-l md:pl-4">
-        <Chip tone="red" active={status === 'on_hold'} onClick={() => onPick(status === 'on_hold' ? 'in_progress' : 'on_hold')}>On hold</Chip>
-        {isAdmin && <Chip tone="slate" active={status === 'cancelled'} onClick={() => onPick(status === 'cancelled' ? 'scheduled' : 'cancelled')}>Cancelled</Chip>}
+      <div className="relative flex">
+        {FLOW.map((s, i) => {
+          const done = idx >= i
+          const cur = idx === i
+          return (
+            <button key={s} type="button" disabled={stopped} onClick={() => onPick(s)} aria-current={cur ? 'step' : undefined}
+              title={stopped ? (status === 'on_hold' ? 'Clear the hold first' : 'Reopen the case first') : `Set status: ${statusMeta(s).label}`}
+              className="group flex flex-1 flex-col items-center gap-1.5 outline-none disabled:cursor-not-allowed">
+              <span className={cn('flex size-7 items-center justify-center rounded-full text-xs font-semibold transition-all duration-300 ease-fluid',
+                done ? 'bg-brand-600 text-white' : 'border-2 border-ink-300 bg-white text-ink-500 group-enabled:group-hover:border-brand-500 group-enabled:group-hover:text-brand-700',
+                cur && 'ring-4 ring-brand-100', 'group-focus-visible:ring-4 group-focus-visible:ring-brand-200')}>
+                {done && !cur ? <Check size={14} strokeWidth={3} /> : i + 1}
+              </span>
+              <span className={cn('text-center text-xs leading-tight', cur ? 'font-semibold text-ink-900' : done ? 'text-ink-700' : 'text-ink-500')}>{statusMeta(s).label}</span>
+            </button>
+          )
+        })}
       </div>
     </div>
   )

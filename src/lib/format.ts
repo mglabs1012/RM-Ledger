@@ -1,4 +1,4 @@
-import { differenceInCalendarDays, format, parseISO } from 'date-fns'
+import { addDays, differenceInCalendarDays, format, parseISO } from 'date-fns'
 import type { Lookups } from './api'
 import { FIELD_LABELS, statusMeta, type Execution } from './types'
 
@@ -6,6 +6,22 @@ export const fmtDate = (d?: string | null) => (d ? format(parseISO(d), 'dd MMM y
 export const fmtDateTime = (d?: string | null) => (d ? format(parseISO(d), 'dd MMM yyyy, h:mm a') : '')
 export const fmtMoney = (n?: number | null) => (n == null ? '' : '₹' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 }))
 export const daysSince = (d?: string | null) => (d ? differenceInCalendarDays(new Date(), parseISO(d)) : null)
+/** "5 min ago", "yesterday", then the date. */
+export function timeAgo(d?: string | null) {
+  if (!d) return ''
+  const t = parseISO(d), mins = Math.floor((Date.now() - t.getTime()) / 60_000)
+  if (mins < 1) return 'just now'
+  if (mins < 60) return `${mins} min ago`
+  const days = differenceInCalendarDays(new Date(), t)
+  if (days === 0) return `${Math.floor(mins / 60)} h ago`
+  if (days === 1) return 'yesterday'
+  return days < 7 ? `${days} days ago` : format(t, 'dd MMM yyyy')
+}
+export function dayLabel(d: string) {
+  const days = differenceInCalendarDays(new Date(), parseISO(d))
+  return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : format(parseISO(d), 'EEE, dd MMM yyyy')
+}
+export const tomorrow = () => format(addDays(new Date(), 1), 'yyyy-MM-dd')
 export const today = () => format(new Date(), 'yyyy-MM-dd')
 
 export const ownerNames = (e: Execution) => (e.owners ?? []).map((o) => o.name).filter(Boolean).join(', ')

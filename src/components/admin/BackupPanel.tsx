@@ -39,7 +39,7 @@ export default function BackupPanel() {
       const safety = await buildBackup(L, false, setProgress, 'restore')
       saveBlob(safety.blob, safety.name.replace('Backup', 'SAFETY-before-restore'))
       const res = await restoreBackup(preview, mode, L, profile.id, setProgress)
-      toast.success(`Restore done: ${res.executions ?? 0} records, ${res.execution_events ?? 0} timeline entries`)
+      toast.success(`Restore done: ${res.executions ?? 0} records, ${res.execution_events ?? 0} history entries`)
       setPreview(null)
       qc.invalidateQueries()
       loadHistory()
@@ -66,7 +66,7 @@ export default function BackupPanel() {
             <span className="flex size-10 items-center justify-center rounded-xl bg-brand-gradient text-white "><Download size={18} /></span>
             <div><h3 className="text-[15px] font-semibold">Download full backup</h3><p className="text-xs text-ink-500">One ZIP file you can keep anywhere</p></div>
           </div>
-          <p className="text-sm leading-relaxed text-ink-600">Every record, the timeline, billing, banks and dropdowns (<code className="rounded bg-ink-100 px-1 text-xs">data.json</code>), a readable Excel copy (one sheet per bank) and all final deed PDFs.</p>
+          <p className="text-sm leading-relaxed text-ink-600">Every record, its history, billing, banks and dropdowns (<code className="rounded bg-ink-100 px-1 text-xs">data.json</code>), a readable Excel copy (one sheet per bank) and all final deed PDFs.</p>
           <Switch checked={allVersions} onChange={setAllVersions} label="Include old deed versions" hint="Makes the file bigger" />
           <Button variant="primary" className="mt-auto self-start" disabled={!!progress} onClick={download}><DatabaseBackup size={16} /> Download backup</Button>
         </div>

@@ -4,6 +4,9 @@ import type { Lookups } from './api'
 import { fieldValue, fmtDate, fmtMoney, labelOf, ownerNames, today } from './format'
 import type { Execution, Settings } from './types'
 
+/** The built-in PDF font has no ₹ sign, arrows or Hindi letters; unsupported characters would print as garbage. */
+const plain = (v: unknown) => String(v ?? '').replace(/₹\s?/g, 'Rs. ').replace(/→/g, '-').replace(/[^\x20-\x7E\n\u00A0-\u00FF–—‘’“”•…]/g, '')
+
 function header(doc: jsPDF, s?: Settings) {
   const w = doc.internal.pageSize.getWidth()
   doc.setFont('helvetica', 'bold').setFontSize(14).text(s?.firm_name || 'RM Ledger', 14, 16)
@@ -38,7 +41,7 @@ export function caseSummaryPdf(e: Execution, L: Lookups) {
     ['Employee', fieldValue(e, 'assigned_to', L)],
     ['Latest remark', e.remarks ?? ''],
   ]
-  autoTable(doc, { startY: y, body: rows, theme: 'grid', styles: { fontSize: 9, cellPadding: 2 }, columnStyles: { 0: { cellWidth: 55, fontStyle: 'bold', fillColor: [246, 247, 249] } } })
+  autoTable(doc, { startY: y, body: rows.map((r) => r.map(plain)), theme: 'grid', styles: { fontSize: 9, cellPadding: 2 }, columnStyles: { 0: { cellWidth: 55, fontStyle: 'bold', fillColor: [246, 247, 249] } } })
   doc.save(`${e.ref_no}-summary.pdf`)
 }
 
@@ -51,13 +54,13 @@ export function coveringLetterPdf(e: Execution, L: Lookups) {
   doc.text(`Date: ${fmtDate(today())}`, 14, y); doc.text(`Ref: ${e.ref_no}`, 150, y)
   y += 10
   const to = ['To,', branch?.officer_name || e.bank_officer || 'The Branch Manager', bank?.name ?? '', branch ? `${branch.name}${branch.city ? ', ' + branch.city : ''}` : '', branch?.address ?? ''].filter(Boolean)
-  doc.text(to, 14, y); y += to.length * 5 + 6
+  doc.text(to.map(plain), 14, y); y += to.length * 5 + 6
   doc.setFont('helvetica', 'bold')
   const subj = `Sub: Submission of registered ${fieldValue(e, 'deed_type', L) || 'mortgage deed'} — ${e.borrower_name ?? ownerNames(e)} (Loan A/c ${e.loan_account_no || e.bank_case_no || '—'})`
-  const subjLines = doc.splitTextToSize(subj, 180); doc.text(subjLines, 14, y); y += subjLines.length * 5 + 5
+  const subjLines = doc.splitTextToSize(plain(subj), 180); doc.text(subjLines, 14, y); y += subjLines.length * 5 + 5
   doc.setFont('helvetica', 'normal')
   const body = `Dear Sir/Madam,\n\nWith reference to the above, we are pleased to inform you that the ${fieldValue(e, 'deed_type', L) || 'mortgage deed'} in respect of the property of ${ownerNames(e) || e.borrower_name || '—'} has been duly executed and registered at ${fieldValue(e, 'sro', L) || 'the Sub-Registrar office'} on ${fmtDate(e.execution_date) || '—'}.\n\nWe enclose herewith the registered document / certified copy for your records. Kindly acknowledge receipt.\n\nThanking you,`
-  const lines = doc.splitTextToSize(body, 180); doc.text(lines, 14, y); y += lines.length * 5 + 16
+  const lines = doc.splitTextToSize(plain(body), 180); doc.text(lines, 14, y); y += lines.length * 5 + 16
   doc.text(['Yours faithfully,', '', L.settings?.firm_name ?? ''], 14, y)
   doc.text(['Encl: As above'], 14, y + 24)
   doc.save(`${e.ref_no}-covering-letter.pdf`)
@@ -69,7 +72,7 @@ export function tablePdf(title: string, columns: string[], rows: (string | numbe
   doc.setFont('helvetica', 'bold').setFontSize(11).text(title, 14, y)
   doc.setFont('helvetica', 'normal').setFontSize(8).setTextColor(120).text(`Generated ${fmtDate(today())}`, 14, y + 4)
   doc.setTextColor(0)
-  autoTable(doc, { startY: y + 7, head: [columns], body: rows, styles: { fontSize: 7.5, cellPadding: 1.5 }, headStyles: { fillColor: [11, 87, 208] } })
+  autoTable(doc, { startY: y + 7, head: [columns.map(plain)], body: rows.map((r) => r.map(plain)), styles: { fontSize: 7.5, cellPadding: 1.5 }, headStyles: { fillColor: [11, 87, 208] } })
   doc.save(`${title.replace(/[^\w-]+/g, '-')}.pdf`)
 }
 

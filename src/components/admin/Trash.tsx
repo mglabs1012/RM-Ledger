@@ -68,7 +68,7 @@ export default function Trash() {
   }, 'Deed restored')
 
   async function purgeRecord(r: (typeof R)[number]) {
-    if (!(await ask({ title: `Delete ${r.ref_no} for good?`, message: 'The record, its timeline, billing and deed files are deleted permanently. This cannot be undone.', confirmLabel: 'Delete forever', tone: 'danger' }))) return
+    if (!(await ask({ title: `Delete ${r.ref_no} for good?`, message: 'The record, its history, billing and deed files are deleted permanently. This cannot be undone.', confirmLabel: 'Delete forever', tone: 'danger' }))) return
     run('r' + r.id, () => purgeRecords([r.id]), `${r.ref_no} deleted for good`)
   }
   async function purgeDeed(d: TrashedDeed) {

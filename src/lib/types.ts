@@ -187,8 +187,8 @@ export const STATUSES: { key: Status; label: string; cls: string }[] = [
 export const statusMeta = (s: Status) => STATUSES.find((x) => x.key === s) ?? STATUSES[0]
 
 export const MASTER_KINDS: { key: MasterKind; label: string }[] = [
-  { key: 'issue', label: 'Issues' },
-  { key: 'remark', label: 'Remark chips' },
+  { key: 'issue', label: 'Hold reasons' },
+  { key: 'remark', label: 'Ready remarks' },
   { key: 'sro', label: 'SRO offices' },
   { key: 'deed_type', label: 'Deed types' },
   { key: 'property_type', label: 'Property types' },
